@@ -1718,3 +1718,59 @@ void fst_manager_deinit(void)
 		fst_cfgmgr_on_global_deinit();
 	}
 }
+
+static int _fst_mgr_get_iface_info(const char* ifname, struct fst_iface_info *iface)
+{
+	struct fst_mgr_group *g;
+	int i, nof_ifaces;
+	struct fst_iface_info *ifaces = NULL;
+
+	_fst_mgr_foreach_grp(&g_fst_mgr, g) {
+		nof_ifaces = fst_cfgmgr_get_group_ifaces(&g->info, &ifaces);
+		for (i = 0; i < nof_ifaces; i++) {
+			if (!os_strcmp(ifaces[i].name, ifname)) {
+				*iface = ifaces[i];
+				os_free(ifaces);
+				return 0;
+			}
+		}
+		os_free(ifaces);
+		ifaces = NULL;
+	}
+
+	return -1;
+}
+
+int fst_manager_enslave(const char *gname, const char* ifname, Boolean enslave)
+{
+	fst_mgr_printf(MSG_ERROR, "%s: STUB", __FUNCTION__);
+	return -1;
+}
+
+int fst_manager_is_enslaved(const char *gname, const char* ifname,
+	Boolean *isEnslaved)
+{
+	fst_mgr_printf(MSG_ERROR, "%s: STUB", __FUNCTION__);
+	return -1;
+}
+
+int fst_manager_set_mac_address(const char *gname, const u8 *mac)
+{
+	fst_mgr_printf(MSG_ERROR, "%s: STUB", __FUNCTION__);
+	return -1;
+}
+
+int fst_manager_set_mux_iface_name(const char *gname, const char *ifname)
+{
+	fst_mgr_printf(MSG_ERROR, "STUB: set_mux_iface_name, group %s ifname %s",
+			gname, ifname);
+	return -1;
+}
+
+int fst_manager_rename_group_interface(const char *gname, const char *ifname,
+	const char *newifname)
+{
+	fst_mgr_printf(MSG_ERROR, "STUB: rename_group_interface, group %s ifname %s newifname %s",
+			gname, ifname, newifname);
+	return -1;
+}

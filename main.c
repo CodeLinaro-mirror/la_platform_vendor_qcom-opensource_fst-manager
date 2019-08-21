@@ -49,6 +49,7 @@
 #include "fst_cfgmgr.h"
 #ifdef ANDROID
 #include "fst_capconfigstore.h"
+#include "fst_hidl.h"
 #endif
 
 #define DEFAULT_FST_INIT_RETRY_PERIOD_SEC 1
@@ -78,6 +79,12 @@ static void fst_manager_eloop_terminate(int sig, void *signal_ctx)
 {
 	eloop_terminate();
 	fst_manager_signal_terminate(sig);
+}
+
+void fst_manager_terminate(void)
+{
+	fst_main_do_loop = FALSE;
+	eloop_terminate();
 }
 
 static void usage(const char *prog)
@@ -279,6 +286,9 @@ int main(int argc, char *argv[])
 	char *fstman_config_file = NULL;
 	int opt, i, mode;
 	char buf[MAX_CTRL_IFACE_SIZE];
+#ifdef ANDROID
+	void *priv;
+#endif
 
 	while ((opt = getopt_long_only(argc, argv, short_opts, long_opts, NULL))
 	       != -1) {
@@ -393,6 +403,14 @@ int main(int argc, char *argv[])
 		goto error_eloop_init;
 	}
 
+#ifdef ANDROID
+	priv = fst_hidl_init();
+	if (!priv) {
+		fst_mgr_printf(MSG_ERROR, "cannot init HIDL");
+		goto error_hidl_init;
+	}
+#endif
+
 	signal(SIGINT, fst_manager_signal_terminate);
 	signal(SIGTERM, fst_manager_signal_terminate);
 	while (TRUE) {
@@ -404,9 +422,13 @@ int main(int argc, char *argv[])
 		os_sleep(DEFAULT_FST_INIT_RETRY_PERIOD_SEC, 0);
 	}
 
-	eloop_destroy();
 	res = 0;
+#ifdef ANDROID
+	fst_hidl_deinit(priv);
+#endif
 
+error_hidl_init:
+	eloop_destroy();
 error_eloop_init:
 error_ctrl_iface:
 	fst_cfgmgr_deinit();

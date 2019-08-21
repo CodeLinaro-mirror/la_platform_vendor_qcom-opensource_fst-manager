@@ -1,7 +1,7 @@
 /*
  * FST Manager: FST Configuration Manager
  *
- * Copyright (c) 2015-2016, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2015-2016,2019, The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -777,6 +777,69 @@ Boolean fst_cfgmgr_is_mux_managed(const char *gname)
 	default:
 		fst_mgr_printf(MSG_ERROR, "Wrong config method");
 		res = FALSE;
+		break;
+	}
+	return res;
+}
+
+int fst_cfgmgr_get_rate_upgrade_master(const char *gname, char *buf, int blen)
+{
+	int res = 0;
+	char *sres;
+
+	switch (fstcfg.method) {
+	case FST_CONFIG_CLI:
+		break;
+	case FST_CONFIG_INI:
+		sres = fst_ini_config_get_rate_upgrade_master(fstcfg.handle, gname);
+		if (!sres)
+			break;
+		res = os_strlcpy(buf, sres, blen);
+		free(sres);
+		break;
+	default:
+		fst_mgr_printf(MSG_ERROR, "Wrong config method");
+		res = -1;
+		break;
+	}
+	return res;
+}
+
+int fst_cfgmgr_set_mux_ifname(const char *gname, const char *newname)
+{
+	int res = 0;
+	switch (fstcfg.method) {
+	case FST_CONFIG_CLI:
+		/* not supported */
+		res = -1;
+		break;
+	case FST_CONFIG_INI:
+		res = fst_ini_config_set_mux_ifname(fstcfg.handle, gname,
+			newname);
+		break;
+	default:
+		fst_mgr_printf(MSG_ERROR, "Wrong config method");
+		res = -1;
+		break;
+	}
+	return res;
+}
+
+int fst_cfgmgr_rename_interface(const char *ifname, const char *newifname)
+{
+	int res = 0;
+	switch (fstcfg.method) {
+	case FST_CONFIG_CLI:
+		/* not supported */
+		res = -1;
+		break;
+	case FST_CONFIG_INI:
+		res = fst_ini_config_rename_interface(fstcfg.handle,
+			ifname, newifname);
+		break;
+	default:
+		fst_mgr_printf(MSG_ERROR, "Wrong config method");
+		res = -1;
 		break;
 	}
 	return res;

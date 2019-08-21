@@ -35,6 +35,11 @@
 #include "utils/common.h"
 #include "fst_ctrl.h"
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 enum fst_config_method {
 	FST_CONFIG_CLI,
 	FST_CONFIG_INI,
@@ -77,6 +82,14 @@ int fst_cfgmgr_get_mux_ifname(const char *gname, char *buf, int blen);
 int fst_cfgmgr_get_l2da_ap_default_ifname(const char *gname, char *buf,
 	int blen);
 Boolean fst_cfgmgr_is_mux_managed(const char *gname);
+int fst_cfgmgr_get_rate_upgrade_master(const char *gname, char *buf, int blen);
+
+int fst_cfgmgr_set_mux_ifname(const char *gname, const char *newname);
+int fst_cfgmgr_rename_interface(const char *ifname, const char *newifname);
+
+#ifdef __cplusplus
+} // extern "C"
+#endif
 
 #endif /* __FST_FSTCONF_H */
 
