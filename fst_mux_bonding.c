@@ -136,27 +136,6 @@ __mux_bond_get_info(struct fst_mux *ctx)
 	return 0;
 }
 
-static int _mux_bond_get_if_flags(struct fst_mux *ctx,
-			const char *ifname, short *ifru_flags)
-{
-	struct ifreq ifr;
-
-	os_memset(&ifr, 0, sizeof(ifr));
-	os_strlcpy(ifr.ifr_name, ifname, IFNAMSIZ);
-
-	if (ioctl(ctx->skfd, SIOCGIFFLAGS, &ifr) < 0) {
-		fst_mgr_printf(MSG_ERROR, "SIOCETHTOOL failed on %s: %s",
-			ifname, strerror(errno));
-		return -1;
-	}
-
-	*ifru_flags = ifr.ifr_flags;
-	fst_mgr_printf(MSG_DEBUG, "SIOCGIFFLAGS on %s: 0x%04x",
-		ifname, *ifru_flags);
-
-	return 0;
-}
-
 static int _mux_bond_assign_queue_id(struct fst_mux *ctx,
 		const char *slave_ifname, int queue_id)
 {
@@ -191,8 +170,7 @@ static int _mux_bond_connect(struct fst_mux *ctx)
 		goto fail;
 	}
 
-	if (_mux_bond_get_if_flags(ctx,
-			ctx->bond_ifname, &ifru_flags)) {
+	if (get_iface_flags(ctx->bond_ifname, &ifru_flags)) {
 		fst_mgr_printf(MSG_ERROR, "cannot get bond flags");
 		goto fail;
 	}

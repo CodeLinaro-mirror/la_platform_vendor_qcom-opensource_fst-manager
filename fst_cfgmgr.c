@@ -48,9 +48,10 @@ static struct fst_config_ctx
 {
 	enum fst_config_method method;
 	struct fst_ini_config *handle;
-} fstcfg = {FST_CONFIG_CLI, NULL};
+	int skfd;
+} fstcfg = {FST_CONFIG_CLI, NULL, -1};
 
-static int get_iface_flags(int sock, const char *ifname, short int *flags)
+static int _get_iface_flags(int sock, const char *ifname, short int *flags)
 {
 	struct ifreq ifr;
 
@@ -98,7 +99,7 @@ static int set_iface_txqueuelen(int sock, const char *ifname, int txqueuelen)
 	return 0;
 }
 
-static int set_iface_up(int sock, const char *ifname, Boolean up)
+static int _set_iface_up(int sock, const char *ifname, Boolean up)
 {
 	short int flags;
 	int ret;
@@ -106,7 +107,7 @@ static int set_iface_up(int sock, const char *ifname, Boolean up)
 	if (sock < 0)
 		return -1;
 
-	ret = get_iface_flags(sock, ifname, &flags);
+	ret = _get_iface_flags(sock, ifname, &flags);
 	if (ret < 0)
 		return ret;
 
@@ -123,6 +124,15 @@ static int set_iface_up(int sock, const char *ifname, Boolean up)
 	return set_iface_flags(sock, ifname, flags);
 }
 
+int set_iface_up(const char *ifname, Boolean up)
+{
+	return _set_iface_up(fstcfg.skfd, ifname, up);
+}
+
+int get_iface_flags(const char *ifname, short int *flags)
+{
+	return _get_iface_flags(fstcfg.skfd, ifname, flags);
+}
 
 static int enslave_device(int sock, const char *bond, const char *ifname)
 {
@@ -132,7 +142,7 @@ static int enslave_device(int sock, const char *bond, const char *ifname)
 	if (sock < 0)
 		return -1;
 
-	if (get_iface_flags(sock, ifname, &iface_flags) < 0)
+	if (_get_iface_flags(sock, ifname, &iface_flags) < 0)
 		return -1;
 
 	if (iface_flags & IFF_SLAVE) {
@@ -167,7 +177,7 @@ static int release_device(int sock, const char *bond, const char *ifname)
 	if (sock < 0)
 		return -1;
 
-	if (get_iface_flags(sock, ifname, &iface_flags) < 0)
+	if (_get_iface_flags(sock, ifname, &iface_flags) < 0)
 		return -1;
 
 	if (!(iface_flags & IFF_SLAVE)) {
@@ -208,7 +218,7 @@ static int do_bonding_operations(Boolean enslave)
 {
 	struct fst_group_info *groups;
 	struct fst_iface_info *ifaces;
-	int gcnt, icnt, muxtype, sock, i, j, txqueuelen, res;
+	int gcnt, icnt, muxtype, sock = fstcfg.skfd, i, j, txqueuelen, res;
 	char buf[80];
 
 	if (fstcfg.handle == NULL) {
@@ -220,11 +230,6 @@ static int do_bonding_operations(Boolean enslave)
 	if (gcnt < 0) {
 		fst_mgr_printf(MSG_ERROR, "Cannot read groups");
 		goto error_groups;
-	}
-
-	if ((sock = socket(AF_INET, SOCK_DGRAM,0)) < 0) {
-		fst_mgr_printf(MSG_ERROR, "Cannot open socket");
-		goto error_socket;
 	}
 
 	for (i = 0; i < gcnt; i++) {
@@ -280,13 +285,12 @@ static int do_bonding_operations(Boolean enslave)
 
 		fst_mgr_printf(MSG_DEBUG, "Setting bonding iface %s %s",
 			buf, enslave ? "up":"down");
-		if (set_iface_up(sock, buf, enslave) < 0) {
+		if (_set_iface_up(sock, buf, enslave) < 0) {
 			fst_mgr_printf(MSG_ERROR, "Cannot set iface %s", buf);
 			goto error_set_iface;
 		}
 		free(ifaces);
 	}
-	close(sock);
 	free(groups);
 	return 0;
 error_set_iface:
@@ -294,8 +298,6 @@ error_enslave:
 	free(ifaces);
 error_ifaces:
 error_muxname:
-	close(sock);
-error_socket:
 	free(groups);
 error_groups:
 error_handle:
@@ -356,8 +358,14 @@ static int group_detach_all(const struct fst_group_info *group)
 	return 0;
 }
 
-int  fst_cfgmgr_init(enum fst_config_method m, void *ctx)
+int fst_cfgmgr_init(enum fst_config_method m, void *ctx)
 {
+	if ((fstcfg.skfd = socket(AF_INET, SOCK_DGRAM, 0)) < 0) {
+		fst_mgr_printf(MSG_ERROR, "cannot open socket: %s",
+			strerror(errno));
+		return -1;
+	}
+
 	fstcfg.method = m;
 	switch (m) {
 	case FST_CONFIG_CLI:
@@ -395,6 +403,8 @@ void fst_cfgmgr_deinit()
 		fst_mgr_printf(MSG_ERROR, "Wrong config method");
 		break;
 	}
+
+	close(fstcfg.skfd);
 }
 
 

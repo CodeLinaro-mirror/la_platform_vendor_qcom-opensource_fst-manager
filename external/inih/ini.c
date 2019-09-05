@@ -16,6 +16,8 @@ https://github.com/benhoyt/inih
 #include <string.h>
 
 #include "ini.h"
+#include "utils/includes.h"
+#include "utils/common.h"
 
 #if !INI_USE_STACK
 #include <stdlib.h>
@@ -113,7 +115,7 @@ int ini_parse_file(FILE* file,
             end = find_char_or_comment(start + 1, ']');
             if (*end == ']') {
                 *end = '\0';
-                strlcpy(section, start + 1, sizeof(section));
+                os_strlcpy(section, start + 1, sizeof(section));
                 *prev_name = '\0';
             }
             else if (!error) {
@@ -137,7 +139,7 @@ int ini_parse_file(FILE* file,
                 rstrip(value);
 
                 /* Valid name[=:]value pair found, call handler */
-                strlcpy(prev_name, name, sizeof(prev_name));
+                os_strlcpy(prev_name, name, sizeof(prev_name));
                 if (!handler(user, section, name, value) && !error)
                     error = lineno;
             }

@@ -67,6 +67,7 @@ Boolean      fst_force_nc = FALSE;
 static Boolean fst_main_do_loop = FALSE;
 static Boolean fst_continuous_loop = FALSE;
 static Boolean terminate_signalled = FALSE;
+static Boolean init_done = FALSE;
 
 static void fst_manager_signal_terminate(int sig)
 {
@@ -113,21 +114,35 @@ static void usage(const char *prog)
 
 }
 
-void main_loop(const char *ctrl_iface)
+void try_to_init(void *eloop_ctx, void *ctx)
 {
+	const char *ctrl_iface = (const char *)ctx;
+
 	if (!fst_ctrl_create(ctrl_iface, fst_ping_interval)) {
 		fst_mgr_printf(MSG_ERROR, "cannot create fst_ctrl");
-		goto error_fst_ctrl_create;
+		goto again;
 	}
 
 	if (fst_manager_init()) {
 		fst_mgr_printf(MSG_ERROR, "cannot init fst manager");
-		goto error_fst_manager_init;
+		goto error_init;
 	}
 
+	init_done = TRUE;
+
+	return;
+
+error_init:
+	fst_ctrl_free();
+again:
+	eloop_register_timeout(DEFAULT_FST_INIT_RETRY_PERIOD_SEC, 0, try_to_init, NULL, (void*)ctrl_iface);
+}
+
+void main_loop(const char *ctrl_iface)
+{
 	if (eloop_register_signal_terminate(fst_manager_eloop_terminate, NULL)) {
 		fst_mgr_printf(MSG_ERROR, "eloop_register_signal_terminate");
-		goto error_eloop_register_signal_terminate;
+		return;
 	}
 
 	eloop_run();
@@ -136,12 +151,11 @@ void main_loop(const char *ctrl_iface)
 	if (!fst_continuous_loop)
 		fst_main_do_loop = FALSE;
 
-error_eloop_register_signal_terminate:
-	fst_manager_deinit();
-error_fst_manager_init:
-	fst_ctrl_free();
-error_fst_ctrl_create:
-	return;
+	if (init_done) {
+		fst_manager_deinit();
+		fst_ctrl_free();
+		init_done = FALSE;
+	}
 }
 
 #ifdef ANDROID
@@ -414,6 +428,8 @@ int main(int argc, char *argv[])
 	signal(SIGINT, fst_manager_signal_terminate);
 	signal(SIGTERM, fst_manager_signal_terminate);
 	while (TRUE) {
+		eloop_cancel_timeout(try_to_init, NULL, NULL);
+		eloop_register_timeout(0, 0, try_to_init, NULL, (void*)ctrl_iface);
 		main_loop(ctrl_iface);
 		if (!fst_main_do_loop || terminate_signalled)
 			break;

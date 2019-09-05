@@ -1003,6 +1003,39 @@ static void _fst_mgr_group_deinit(struct fst_mgr_group *g)
 	os_free(g);
 }
 
+static void _fst_mgr_group_check_connections(struct fst_mgr *mgr, struct fst_group_info *ginfo)
+{
+	int i, nof_ifaces;
+	struct fst_iface_info *ifaces;
+
+	nof_ifaces = fst_cfgmgr_get_group_ifaces(ginfo, &ifaces);
+	if (nof_ifaces < 0) {
+		fst_mgr_printf(MSG_ERROR, "Cannot get ifaces for group %s", ginfo->id);
+		return;
+	}
+
+	for (i = 0; i < nof_ifaces; i++) {
+		uint8_t *peers = NULL, *p;
+		int nof_peers;
+		nof_peers = fst_get_iface_peers(ginfo, &ifaces[i], &peers);
+		if (nof_peers < 0) {
+			fst_mgr_printf(MSG_ERROR,
+						"Cannot get peers for iface \'%s\'",
+						ifaces[i].name);
+			continue;
+		}
+		p = peers;
+		while (nof_peers--) {
+			_fst_mgr_on_peer_connected(mgr, ifaces[i].name, p);
+			p += ETH_ALEN;
+		}
+		if (peers)
+			fst_free(peers);
+	}
+
+	fst_free(ifaces);
+}
+
 static int _fst_mgr_group_init(struct fst_mgr *mgr,
 		struct fst_group_info *ginfo)
 {
@@ -1066,24 +1099,7 @@ static int _fst_mgr_group_init(struct fst_mgr *mgr,
 	fst_mgr_printf(MSG_INFO, "group %s with %d ifaces initialized",
 			ginfo->id, nof_ifaces);
 
-	for (i = 0; i < nof_ifaces; i++) {
-		uint8_t *peers = NULL, *p;
-		int nof_peers;
-		nof_peers = fst_get_iface_peers(ginfo, &ifaces[i], &peers);
-		if (nof_peers < 0) {
-			fst_mgr_printf(MSG_ERROR,
-					   "Cannot get peers for iface \'%s\'",
-					   ifaces[i].name);
-			continue;
-		}
-		p = peers;
-		while (nof_peers--) {
-			_fst_mgr_on_peer_connected(mgr, ifaces[i].name, p);
-			p += ETH_ALEN;
-		}
-		if (peers)
-			fst_free(peers);
-	}
+	_fst_mgr_group_check_connections(mgr, ginfo);
 
 	fst_free(ifaces);
 

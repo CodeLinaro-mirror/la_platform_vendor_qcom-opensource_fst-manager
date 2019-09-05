@@ -384,7 +384,7 @@ int fst_rate_upgrade_on_connect(const struct fst_group_info *group,
 
 	if (find_rate_upgrade_mac(g, addr)) {
 		fst_mgr_printf(MSG_WARNING, "MAC " MACSTR
-			"is already connected", MAC2STR(addr));
+			" is already connected", MAC2STR(addr));
 		return 0;
 	}
 
