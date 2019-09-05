@@ -220,6 +220,7 @@ static int create_fstman_ini_file(int softap_mode, char *buf, int len)
 		 "default_llt=3600\n"
 		 "\n"
 		 "[%s]\n" /* wigig0 */
+		 "manual_enslave=1\n"
 		 "priority=110\n"
 		 "wpa_group=GCMP\n"
 		 "wpa_pairwise=GCMP\n"

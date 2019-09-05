@@ -79,6 +79,7 @@ struct fst_iface_info{
 	u8   addr[ETH_ALEN];
 	u8   priority;
 	u32  llt;
+	u8   manual_enslave;
 };
 
 /**

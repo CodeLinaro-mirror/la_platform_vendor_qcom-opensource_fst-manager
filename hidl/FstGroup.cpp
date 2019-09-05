@@ -239,9 +239,17 @@ FstManagerStatus FstGroup::setMuxInterfaceNameInternal(const hidl_string& name)
 FstManagerStatus FstGroup::enslaveInternal(
 	    const hidl_string& ifname, bool enslave)
 {
-	// TODO implement
-	fst_mgr_printf(MSG_ERROR, "enslave: stub");
-	return {FstManagerStatusCode::FAILURE_UNKNOWN, ""};
+	int res;
+	FstManagerStatus status = {FstManagerStatusCode::SUCCESS, ""};
+
+	fst_mgr_printf(MSG_INFO, "%s interface %s", enslave ? "enslave" : "release",
+		ifname.c_str());
+
+	res = fst_manager_enslave(groupName_.c_str(), ifname.c_str(), enslave ? TRUE : FALSE);
+	if (res)
+		status = {FstManagerStatusCode::FAILURE_UNKNOWN, ""};
+
+	return status;
 }
 
 std::pair<FstManagerStatus, bool> FstGroup::isEnslavedInternal(
@@ -262,9 +270,16 @@ std::pair<FstManagerStatus, bool> FstGroup::isEnslavedInternal(
 FstManagerStatus FstGroup::setMacAddressInternal(
 	    const hidl_array<uint8_t, 6>& mac)
 {
-	// TODO implement
-	fst_mgr_printf(MSG_ERROR, "setMacAddress: stub");
-	return {FstManagerStatusCode::FAILURE_UNKNOWN, ""};
+	int res;
+	FstManagerStatus status = {FstManagerStatusCode::SUCCESS, ""};
+
+	fst_mgr_printf(MSG_INFO, "%s new mac address " MACSTR, groupName_.c_str(), MAC2STR(mac.data()));
+
+	res = fst_manager_set_mac_address(groupName_.c_str(), mac.data());
+	if (res)
+		status = {FstManagerStatusCode::FAILURE_UNKNOWN, ""};
+
+	return status;
 }
 
 std::pair<FstManagerStatus, bool> FstGroup::isRateUpgradeMasterInternal(

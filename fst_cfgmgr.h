@@ -89,6 +89,8 @@ int fst_cfgmgr_rename_interface(const char *ifname, const char *newifname);
 
 int set_iface_up(const char *ifname, Boolean up);
 int get_iface_flags(const char *ifname, short int *flags);
+int fst_iface_enslave(struct fst_group_info *ginfo, const char *ifname, Boolean enslave);
+int fst_set_mac_address(struct fst_group_info *ginfo, const u8 *mac);
 
 #ifdef __cplusplus
 } // extern "C"

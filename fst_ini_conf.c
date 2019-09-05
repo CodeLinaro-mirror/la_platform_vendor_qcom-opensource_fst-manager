@@ -591,9 +591,12 @@ static int __fst_ini_config_get_group_ifaces(struct fst_ini_config *h,
 		if (fst_ini_config_read(h, (const char*)tokens[i], "default_llt",
 			buf, INI_MAX_STRING))
 			(*ifaces)[i].llt = strtoul(buf, NULL, 0);
+		if (fst_ini_config_read(h, (const char*)tokens[i], "manual_enslave",
+			buf, INI_MAX_STRING))
+			(*ifaces)[i].manual_enslave = strtoul(buf, NULL, 0);
 		fst_mgr_printf(MSG_DEBUG,
-			"iface %s (pri=%d, llt=%d) has been parsed",
-			(*ifaces)[i].name, (*ifaces)[i].priority, (*ifaces)[i].llt);
+			"iface %s (pri=%d, llt=%d manual_enslave=%d) has been parsed",
+			(*ifaces)[i].name, (*ifaces)[i].priority, (*ifaces)[i].llt, (*ifaces)[i].manual_enslave);
 	}
 	return cnt;
 }

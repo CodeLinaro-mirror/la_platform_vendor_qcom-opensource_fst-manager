@@ -448,6 +448,26 @@ int fst_rate_upgrade_on_disconnect(const struct fst_group_info *group,
 	return res;
 }
 
+void fst_rate_upgrade_on_release(const struct fst_group_info *group,
+	const char *iface)
+{
+	int i;
+	struct rate_upgrade_group *g = find_rate_upgrade_group(group->id);
+
+	if (!g)
+		return;
+
+	for (i = 0; i < g->slave_cnt; i++) {
+		if (os_strcmp(g->slaves[i].name, iface))
+			continue;
+
+		if (fst_dedup_connection(&g->slaves[i], g->acl_fname))
+			fst_mgr_printf(MSG_ERROR, "failed to disconnect iface %s", g->slaves[i].name);
+
+		break;
+	}
+}
+
 void fst_rate_upgrade_on_switch_completed(const struct fst_group_info *group,
 	const char *old_iface, const char *new_iface, const u8* old_peer_addr)
 {

@@ -41,6 +41,7 @@
 #include "fst_cfgmgr.h"
 #define FST_MGR_COMPONENT "MGR"
 #include "fst_manager.h"
+#include "fst_rateupg.h"
 #include <stdbool.h>
 
 #define FST_LLT_SWITCH_IMMEDIATELY 0
@@ -1082,7 +1083,7 @@ static int _fst_mgr_group_init(struct fst_mgr *mgr,
 	g->info = *ginfo;
 
 	for (i = 0; i < nof_ifaces; i++)
-		if (_fst_mgr_iface_init(g, &ifaces[i], drv)) {
+		if (!ifaces[i].manual_enslave && _fst_mgr_iface_init(g, &ifaces[i], drv)) {
 			fst_mgr_printf(MSG_ERROR, "Cannot init iface for group %s",
 					ginfo->id);
 			goto error_iface;
@@ -1125,6 +1126,20 @@ error_group_init:
 /*
  * FST Manager
  */
+static struct fst_mgr_group *_fst_mgr_group_by_name(struct fst_mgr *mgr,
+		const char *name)
+{
+	struct fst_mgr_group *g;
+
+	_fst_mgr_foreach_grp(mgr, g) {
+		if (!os_strcmp(g->info.id, name)) {
+			return g;
+		}
+	}
+
+	return NULL;
+}
+
 static struct fst_mgr_group *_fst_mgr_group_by_ifname(struct fst_mgr *mgr,
 		const char *ifname, struct fst_mgr_iface **iface)
 {
@@ -1266,7 +1281,8 @@ static void _fst_mgr_on_peer_connected(struct fst_mgr *mgr,
 {
 	struct fst_mgr_group   *g;
 	struct fst_mgr_peer    *p;
-	struct fst_mgr_iface   *i;
+	struct fst_mgr_iface   *i, *tmp_i;
+	int num_ifaces = 0;
 
 	g = _fst_mgr_group_by_ifname(mgr, ifname, &i);
 	if (!g) {
@@ -1278,6 +1294,14 @@ static void _fst_mgr_on_peer_connected(struct fst_mgr *mgr,
 	if (_fst_mgr_is_peer_connected(g, ifname, addr)) {
 		fst_mgr_printf(MSG_INFO, "peer already connected on iface %s",
 				   ifname);
+		return;
+	}
+
+	_fst_grp_foreach_iface(g, tmp_i) {
+		num_ifaces++;
+	}
+	if (num_ifaces < 2) {
+		fst_mgr_printf(MSG_INFO, "not enough group interfaces to do FST");
 		return;
 	}
 
@@ -1759,21 +1783,137 @@ static int _fst_mgr_get_iface_info(const char* ifname, struct fst_iface_info *if
 
 int fst_manager_enslave(const char *gname, const char* ifname, Boolean enslave)
 {
-	fst_mgr_printf(MSG_ERROR, "%s: STUB", __FUNCTION__);
-	return -1;
+	struct fst_mgr_group *g, *g2;
+	int res;
+
+	if (!g_fst_mgr_initalized)
+		return -1;
+
+	g = _fst_mgr_group_by_name(&g_fst_mgr, gname);
+	if (!g) {
+		fst_mgr_printf(MSG_ERROR, "group %s not found", gname);
+		return -1;
+	}
+
+	g2 = _fst_mgr_group_by_ifname(&g_fst_mgr, ifname, NULL);
+	if (enslave && g2) {
+		fst_mgr_printf(MSG_DEBUG, "iface %s: already enslaved", ifname);
+		return 0;
+	} else if (!enslave && !g2) {
+		fst_mgr_printf(MSG_DEBUG, "iface %s: already released", ifname);
+		return 0;
+	}
+
+	if (!enslave)
+		fst_rate_upgrade_on_release(&g->info, ifname);
+
+	res = fst_iface_enslave(&g->info, ifname, enslave);
+	if (res)
+		return res;
+	if (!enslave) {
+		// in manual enslave, set interface up after release
+		set_iface_up(ifname, TRUE);
+	}
+
+	if (enslave) {
+		struct fst_iface_info ifinfo;
+
+		res = _fst_mgr_get_iface_info(ifname, &ifinfo);
+		if (res) {
+			fst_mgr_printf(MSG_ERROR, "iface %s not found", ifname);
+			return -1;
+		}
+
+		res = _fst_mgr_iface_init(g, &ifinfo, g->drv);
+		if (res) {
+			fst_mgr_printf(MSG_ERROR, "Cannot init iface %s", ifinfo.name);
+			return -1;
+		}
+	} else {
+		struct fst_mgr_iface *iface;
+		struct fst_mgr_peer *p, *p2;
+
+		dl_list_for_each_safe(p, p2, &g->peers, struct fst_mgr_peer, grp_lentry) {
+			struct fst_mgr_peer_iface *pi, *pi2;
+
+			dl_list_for_each_safe(pi, pi2, &p->ifaces, struct fst_mgr_peer_iface, peer_lentry) {
+				struct fst_iface_info *ifinfo = &pi->iface->info;
+
+				if (!os_strcmp(ifinfo->name, ifname)) {
+					fst_mgr_printf(MSG_INFO, "cleaning peer " MACSTR, MAC2STR(pi->addr));
+					_fst_mgr_on_peer_disconnected(&g_fst_mgr, ifinfo->name, pi->addr);
+				}
+			}
+		}
+
+
+		_fst_grp_foreach_iface(g, iface) {
+			if (!os_strcmp(iface->info.name, ifname)) {
+				fst_mgr_printf(MSG_INFO, "iface %s deinit", ifname);
+				_fst_mgr_iface_deinit(iface, g->drv);
+				break;
+			}
+		}
+	}
+
+	fst_mux_stop(g->drv);
+	if (fst_mux_start(g->drv) != 0) {
+		fst_mgr_printf(MSG_ERROR, "Cannot start driver for group %s",
+				g->info.id);
+		return -1;
+	}
+
+	if (enslave)
+		_fst_mgr_group_check_connections(&g_fst_mgr, &g->info);
+
+	return 0;
 }
 
 int fst_manager_is_enslaved(const char *gname, const char* ifname,
 	Boolean *isEnslaved)
 {
-	fst_mgr_printf(MSG_ERROR, "%s: STUB", __FUNCTION__);
-	return -1;
+	struct fst_mgr_group *g, *g2;
+
+	if (!g_fst_mgr_initalized || !isEnslaved)
+		return -1;
+
+	g = _fst_mgr_group_by_name(&g_fst_mgr, gname);
+	if (!g) {
+		fst_mgr_printf(MSG_ERROR, "group %s not found", gname);
+		return -1;
+	}
+
+	g2 = _fst_mgr_group_by_ifname(&g_fst_mgr, ifname, NULL);
+	*isEnslaved = ((g2 != NULL) && (g == g2));
+	return 0;
 }
 
 int fst_manager_set_mac_address(const char *gname, const u8 *mac)
 {
-	fst_mgr_printf(MSG_ERROR, "%s: STUB", __FUNCTION__);
-	return -1;
+	struct fst_mgr_group *g;
+	struct fst_mgr_iface *i;
+	int res;
+
+	if (!g_fst_mgr_initalized)
+		return -1;
+
+	g = _fst_mgr_group_by_name(&g_fst_mgr, gname);
+	if (!g) {
+		fst_mgr_printf(MSG_ERROR, "group name %s not found", gname);
+		return -1;
+	}
+
+	_fst_grp_foreach_iface(g, i) {
+		set_iface_up(i->info.name, FALSE);
+	}
+
+	res = fst_set_mac_address(&g->info, mac);
+
+	_fst_grp_foreach_iface(g, i) {
+		set_iface_up(i->info.name, TRUE);
+	}
+
+	return res;
 }
 
 int fst_manager_set_mux_iface_name(const char *gname, const char *ifname)

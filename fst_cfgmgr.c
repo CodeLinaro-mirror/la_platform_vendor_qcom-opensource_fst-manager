@@ -214,6 +214,54 @@ static int fst_cfgmgr_get_txqueuelen(const char *gname)
 	return res;
 }
 
+int fst_set_mac_address(struct fst_group_info *ginfo, const u8 *mac)
+{
+	struct ifreq ifr;
+	int ret;
+	char bond[80];
+
+	if (fst_cfgmgr_get_mux_ifname(ginfo->id, bond, sizeof(bond)-1) <= 0) {
+		fst_mgr_printf(MSG_ERROR, "Cannot get mux name for %s", ginfo->id);
+		return -1;
+	}
+
+	os_strlcpy(ifr.ifr_name, bond, IFNAMSIZ);
+	memcpy(ifr.ifr_hwaddr.sa_data, mac, ETH_ALEN);
+	ifr.ifr_hwaddr.sa_family = ARPHRD_ETHER;
+
+	ret = ioctl(fstcfg.skfd, SIOCSIFHWADDR, &ifr);
+	if (ret < 0)
+		fst_mgr_printf(MSG_ERROR, "SIOCSIFHWADDR failed on %s: %s",
+			bond, strerror(errno));
+
+	return ret;
+}
+
+int fst_iface_enslave(struct fst_group_info *ginfo, const char *ifname, Boolean enslave)
+{
+	int res;
+	char bond[80];
+
+	if (fst_cfgmgr_get_mux_ifname(ginfo->id, bond, sizeof(bond)-1) <= 0) {
+		fst_mgr_printf(MSG_ERROR, "Cannot get mux name for %s", ginfo->id);
+		return -1;
+	}
+
+	fst_mgr_printf(MSG_DEBUG,
+		"%s interface %s to mux %s (group %s)",
+		enslave ? "Enslaving":"Releasing", ifname,
+		bond, ginfo->id);
+
+	if (enslave)
+		res = enslave_device(fstcfg.skfd, bond, ifname);
+	else
+		res = release_device(fstcfg.skfd, bond, ifname);
+	if (res < 0)
+		fst_mgr_printf(MSG_ERROR, "Cannot enslave/release %s", ifname);
+
+	return res;
+}
+
 static int do_bonding_operations(Boolean enslave)
 {
 	struct fst_group_info *groups;
@@ -261,19 +309,12 @@ static int do_bonding_operations(Boolean enslave)
 			goto error_ifaces;
 		}
 		for (j = 0; j < icnt; j++) {
-			fst_mgr_printf(MSG_DEBUG,
-				"%s interface %s to mux %s (group %s)",
-				enslave ? "Enslaving":"Releasing", ifaces[j].name,
-				buf, groups[i].id);
-			if (enslave)
-				res = enslave_device(sock, buf, ifaces[j].name);
-			else
-				res = release_device(sock, buf, ifaces[j].name);
-			if (res < 0) {
-				fst_mgr_printf(MSG_ERROR, "Cannot process %s",
-					ifaces[j].name);
+			if (enslave && ifaces[j].manual_enslave)
+				continue;
+
+			res = fst_iface_enslave(&groups[i], ifaces[j].name, enslave);
+			if (res < 0)
 				goto error_enslave;
-			}
 		}
 
 		txqueuelen = fst_cfgmgr_get_txqueuelen(groups[i].id);
