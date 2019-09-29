@@ -85,7 +85,6 @@ int fst_manager_set_mac_address(const char *ifname, const u8 *mac);
 int fst_manager_set_mux_iface_name(const char *gname, const char *ifname);
 int fst_manager_rename_group_interface(const char *gname, const char *ifname,
 	const char *newifname);
-int fst_manager_set_mac_address(const char *ifname, const u8 *mac);
 #ifdef __cplusplus
 } // extern "C"
 #endif

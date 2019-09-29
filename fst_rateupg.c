@@ -229,6 +229,9 @@ int fst_rate_upgrade_add_group(const struct fst_group_info *group)
 	ctrl_iface_dir_len = fst_ini_config_get_slave_ctrl_interface(
 		g_rateupg_mgr.iniconf, ctrl_iface_dir, sizeof(ctrl_iface_dir));
 	for (i = 0; i < g->slave_cnt; i++) {
+		if (ifaces[i].manual_enslave)
+			continue;
+
 		if (fst_add_iface(master, &ifaces[i], g->acl_fname,
 				(ctrl_iface_dir_len > 0) ? ctrl_iface_dir : NULL)) {
 			fst_mgr_printf(MSG_ERROR,
