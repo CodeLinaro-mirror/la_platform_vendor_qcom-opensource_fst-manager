@@ -216,6 +216,7 @@ static int create_fstman_ini_file(int softap_mode, char *buf, int len)
 		 "rate_upgrade_acl_file=/data/vendor/wifi/fst_rate_upgrade.accept\n"
 		 "\n"
 		 "[%s]\n" /* wlan0 */
+		 "manual_enslave=1\n"
 		 "priority=100\n"
 		 "default_llt=3600\n"
 		 "\n"

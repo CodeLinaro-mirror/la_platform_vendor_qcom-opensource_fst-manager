@@ -876,7 +876,7 @@ int fst_cfgmgr_set_mux_ifname(const char *gname, const char *newname)
 	return res;
 }
 
-int fst_cfgmgr_rename_interface(const char *ifname, const char *newifname)
+int fst_cfgmgr_rename_interface(const char *gname, const char *ifname, const char *newifname)
 {
 	int res = 0;
 	switch (fstcfg.method) {
@@ -885,8 +885,11 @@ int fst_cfgmgr_rename_interface(const char *ifname, const char *newifname)
 		res = -1;
 		break;
 	case FST_CONFIG_INI:
-		res = fst_ini_config_rename_interface(fstcfg.handle,
-			ifname, newifname);
+		res = fst_ini_config_rename_interface(fstcfg.handle, gname, ifname, newifname);
+		if (res)
+			break;
+
+		fst_rate_upgrade_rename_interface(gname, ifname, newifname);
 		break;
 	default:
 		fst_mgr_printf(MSG_ERROR, "Wrong config method");

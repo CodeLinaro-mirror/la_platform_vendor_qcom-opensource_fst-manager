@@ -85,7 +85,7 @@ Boolean fst_cfgmgr_is_mux_managed(const char *gname);
 int fst_cfgmgr_get_rate_upgrade_master(const char *gname, char *buf, int blen);
 
 int fst_cfgmgr_set_mux_ifname(const char *gname, const char *newname);
-int fst_cfgmgr_rename_interface(const char *ifname, const char *newifname);
+int fst_cfgmgr_rename_interface(const char *gname, const char *ifname, const char *newifname);
 
 int set_iface_up(const char *ifname, Boolean up);
 int get_iface_flags(const char *ifname, short int *flags);

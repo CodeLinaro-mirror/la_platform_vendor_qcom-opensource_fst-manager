@@ -462,6 +462,7 @@ void fst_mux_stop(struct fst_mux *ctx)
 	dl_list_for_each(i, &ctx->ifaces, struct fst_mux_iface, lentry) {
 		_mux_bond_assign_queue_id(ctx, i->ifname, 0);
 	}
+	ctx->queue_id = 0;
 }
 
 void fst_mux_cleanup(struct fst_mux *ctx)

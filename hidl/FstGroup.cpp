@@ -182,15 +182,14 @@ FstGroup::listInterfacesInternal()
 	std::vector<hidl_string> ifaceNames;
 	struct fst_group_info gi = {0};
 	struct fst_iface_info *ifaces = NULL;
-	int res, nof_ifaces, i;
+	int nof_ifaces, i;
 
 	os_strlcpy(gi.id, groupName_.c_str(), sizeof(gi.id));
 
-	res = fst_cfgmgr_get_group_ifaces(&gi, &ifaces);
-	if (res < 0)
+	nof_ifaces = fst_cfgmgr_get_group_ifaces(&gi, &ifaces);
+	if (nof_ifaces < 0)
 		goto finish;
 
-	nof_ifaces = res;
 	for (i = 0; i < nof_ifaces; i++)
 		ifaceNames.emplace_back(ifaces[i].name);
 finish:
@@ -293,8 +292,7 @@ std::pair<FstManagerStatus, bool> FstGroup::isRateUpgradeMasterInternal(
 	res = fst_cfgmgr_get_rate_upgrade_master(groupName_.c_str(), buf,
 		sizeof(buf));
 	if (res > 0) {
-		if (!strncmp(ifname.c_str(), buf, IFNAMSIZ))
-			isMaster = true;
+		isMaster = !strncmp(ifname.c_str(), buf, IFNAMSIZ);
 	} else {
 		status = {FstManagerStatusCode::FAILURE_UNKNOWN, ""};
 	}

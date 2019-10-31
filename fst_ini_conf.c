@@ -93,7 +93,7 @@ int fst_ini_config_get_ctrl_iface(struct fst_ini_config *h, char *buf, int size)
 	if (!h->cache || !h->cache->ctrl_iface[0]) {
 		fst_mgr_printf(MSG_ERROR,
 			"No ctrl_iface found in fst_manager config");
-		return 0;
+		return -1;
 	}
 
 	os_strlcpy(buf, h->cache->ctrl_iface, size);
@@ -130,7 +130,6 @@ int fst_ini_config_get_group_ifaces(struct fst_ini_config *h,
 	}
 
 	cginfo = fst_ini_find_cfg_group(h, group->id);
-
 	if (!cginfo) {
 		fst_mgr_printf(MSG_ERROR, "group not found");
 		return -1;
@@ -201,7 +200,6 @@ char *fst_ini_config_get_rate_upgrade_master(struct fst_ini_config *h,
 	struct cfg_group_info *cginfo;
 
 	cginfo = fst_ini_find_cfg_group(h, groupname);
-
 	if (!cginfo) {
 		fst_mgr_printf(MSG_ERROR, "group not found");
 		return NULL;
@@ -219,7 +217,6 @@ char *fst_ini_config_get_rate_upgrade_acl_fname(struct fst_ini_config *h,
 	struct cfg_group_info *cginfo;
 
 	cginfo = fst_ini_find_cfg_group(h, groupname);
-
 	if (!cginfo) {
 		fst_mgr_printf(MSG_ERROR, "group not found");
 		return NULL;
@@ -237,7 +234,6 @@ int fst_ini_config_get_mux_type(struct fst_ini_config *h,
 	struct cfg_group_info *cginfo;
 
 	cginfo = fst_ini_find_cfg_group(h, gname);
-
 	if (!cginfo) {
 		fst_mgr_printf(MSG_ERROR, "group not found");
 		return 0;
@@ -255,7 +251,6 @@ int fst_ini_config_get_mux_ifname(struct fst_ini_config *h,
 	struct cfg_group_info *cginfo;
 
 	cginfo = fst_ini_find_cfg_group(h, gname);
-
 	if (!cginfo) {
 		fst_mgr_printf(MSG_ERROR, "group not found");
 		return 0;
@@ -272,7 +267,6 @@ int fst_ini_config_get_l2da_ap_default_ifname(struct fst_ini_config *h,
 	struct cfg_group_info *cginfo;
 
 	cginfo = fst_ini_find_cfg_group(h, gname);
-
 	if (!cginfo) {
 		fst_mgr_printf(MSG_ERROR, "group not found");
 		return 0;
@@ -288,7 +282,6 @@ Boolean fst_ini_config_is_mux_managed(struct fst_ini_config *h, const char *gnam
 	struct cfg_group_info *cginfo;
 
 	cginfo = fst_ini_find_cfg_group(h, gname);
-
 	if (!cginfo) {
 		fst_mgr_printf(MSG_ERROR, "group not found");
 		return FALSE;
@@ -297,8 +290,8 @@ Boolean fst_ini_config_is_mux_managed(struct fst_ini_config *h, const char *gnam
 	return cginfo->is_mux_managed;
 }
 
-static struct cfg_iface_info *fst_ini_find_cfg_iface(
-    struct fst_ini_config *h, const struct fst_iface_info *iface)
+static struct cfg_iface_info *fst_ini_find_cfg_iface(struct fst_ini_config *h,
+	const char *ifname)
 {
 	struct cfg_group_info *cginfo;
 	struct cfg_iface_info *ifinfo;
@@ -310,7 +303,7 @@ static struct cfg_iface_info *fst_ini_find_cfg_iface(
 			 struct cfg_group_info, list) {
 		dl_list_for_each(ifinfo, &cginfo->ifaces,
 				 struct cfg_iface_info, list) {
-			if (!strncmp(iface->name, ifinfo->info.name,
+			if (!strncmp(ifname, ifinfo->info.name,
 				     FST_MAX_INTERFACE_SIZE))
 				return ifinfo;
 		}
@@ -324,7 +317,7 @@ int fst_ini_config_get_iface_group_cipher(struct fst_ini_config *h,
 {
 	struct cfg_iface_info *ifinfo;
 
-	ifinfo = fst_ini_find_cfg_iface(h, iface);
+	ifinfo = fst_ini_find_cfg_iface(h, iface->name);
 	if (!ifinfo) {
 		fst_mgr_printf(MSG_ERROR, "interface not found");
 		return 0;
@@ -339,7 +332,7 @@ int fst_ini_config_get_iface_pairwise_cipher(struct fst_ini_config *h,
 {
 	struct cfg_iface_info *ifinfo;
 
-	ifinfo = fst_ini_find_cfg_iface(h, iface);
+	ifinfo = fst_ini_find_cfg_iface(h, iface->name);
 	if (!ifinfo) {
 		fst_mgr_printf(MSG_ERROR, "interface not found");
 		return 0;
@@ -354,7 +347,7 @@ int fst_ini_config_get_iface_hw_mode(struct fst_ini_config *h,
 {
 	struct cfg_iface_info *ifinfo;
 
-	ifinfo = fst_ini_find_cfg_iface(h, iface);
+	ifinfo = fst_ini_find_cfg_iface(h, iface->name);
 	if (!ifinfo) {
 		fst_mgr_printf(MSG_ERROR, "interface not found");
 		return 0;
@@ -369,7 +362,7 @@ int fst_ini_config_get_iface_channel(struct fst_ini_config *h,
 {
 	struct cfg_iface_info *ifinfo;
 
-	ifinfo = fst_ini_find_cfg_iface(h, iface);
+	ifinfo = fst_ini_find_cfg_iface(h, iface->name);
 	if (!ifinfo) {
 		fst_mgr_printf(MSG_ERROR, "interface not found");
 		return 0;
@@ -384,7 +377,6 @@ int fst_ini_config_get_txqueuelen(struct fst_ini_config *h, const char *gname)
 	struct cfg_group_info *cginfo;
 
 	cginfo = fst_ini_find_cfg_group(h, gname);
-
 	if (!cginfo) {
 		fst_mgr_printf(MSG_ERROR, "group not found");
 		return -1;
@@ -411,7 +403,6 @@ int fst_ini_config_set_mux_ifname(struct fst_ini_config *h,
 	struct cfg_group_info *cginfo;
 
 	cginfo = fst_ini_find_cfg_group(h, gname);
-
 	if (!cginfo) {
 		fst_mgr_printf(MSG_ERROR, "group not found");
 		return -1;
@@ -423,26 +414,34 @@ int fst_ini_config_set_mux_ifname(struct fst_ini_config *h,
 }
 
 int fst_ini_config_rename_interface(struct fst_ini_config *h,
-	const struct fst_iface_info *iface, const char *newname)
+	const char *gname, const char *ifname, const char *newname)
 {
 	struct cfg_iface_info *ifinfo;
-	struct fst_iface_info tmpiface;
+	struct cfg_group_info *cginfo;
 
-	os_strlcpy(tmpiface.name, newname, sizeof(tmpiface.name));
-	ifinfo = fst_ini_find_cfg_iface(h, &tmpiface);
+	cginfo = fst_ini_find_cfg_group(h, gname);
+	if (!cginfo) {
+		fst_mgr_printf(MSG_ERROR, "group not found");
+		return -1;
+	}
+
+	ifinfo = fst_ini_find_cfg_iface(h, newname);
 	if (ifinfo) {
 		fst_mgr_printf(MSG_ERROR, "new interface %s already exists",
 			       newname);
 		return -1;
 	}
-	ifinfo = fst_ini_find_cfg_iface(h, iface);
+	ifinfo = fst_ini_find_cfg_iface(h, ifname);
 	if (!ifinfo) {
-		fst_mgr_printf(MSG_ERROR, "interface %s not found",
-			       iface->name);
+		fst_mgr_printf(MSG_ERROR, "interface %s not found", ifname);
 		return -1;
 	}
 
 	os_strlcpy(ifinfo->info.name, newname, sizeof(ifinfo->info.name));
+	if (!os_strcmp(cginfo->rate_upgrade_master, ifname)) {
+		os_strlcpy(cginfo->rate_upgrade_master, newname, sizeof(cginfo->rate_upgrade_master));
+	}
+
 	return 0;
 }
 

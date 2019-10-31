@@ -57,5 +57,6 @@ void fst_rate_upgrade_on_switch_completed(const struct fst_group_info *group,
 
 void fst_rate_upgrade_on_release(const struct fst_group_info *group,
 	const char *iface);
+void fst_rate_upgrade_rename_interface(const char *gname, const char *ifname, const char *newifname);
 
 #endif /* __FST_RATEUPG_H */

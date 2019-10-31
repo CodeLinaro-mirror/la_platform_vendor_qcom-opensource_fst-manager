@@ -1926,7 +1926,26 @@ int fst_manager_set_mux_iface_name(const char *gname, const char *ifname)
 int fst_manager_rename_group_interface(const char *gname, const char *ifname,
 	const char *newifname)
 {
-	fst_mgr_printf(MSG_ERROR, "STUB: rename_group_interface, group %s ifname %s newifname %s",
-			gname, ifname, newifname);
-	return -1;
+	struct fst_mgr_group *g;
+	struct fst_mgr_iface *i;
+
+	if (!g_fst_mgr_initalized)
+		return -1;
+
+	fst_mgr_printf(MSG_INFO, "group %s rename interface %s => %s", gname, ifname, newifname);
+
+	g = _fst_mgr_group_by_name(&g_fst_mgr, gname);
+	if (!g) {
+		fst_mgr_printf(MSG_ERROR, "group name %s not found", gname);
+		return -1;
+	}
+
+	_fst_grp_foreach_iface(g, i) {
+		if (!os_strcmp(ifname, i->info.name)) {
+			fst_mgr_printf(MSG_INFO, "cannot rename enslaved interface %s", ifname);
+			return -1;
+		}
+	}
+
+	return fst_cfgmgr_rename_interface(gname, ifname, newifname);
 }
