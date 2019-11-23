@@ -35,6 +35,11 @@
 #include <errno.h>
 #include "fst/fst_ctrl_aux.h"
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 /**
  * fst_notification_cb_func - FST notification callback function
  * @cb_ctx: %ntfy_cb_ctx as passed to fst_set_notify_cb()
@@ -74,6 +79,7 @@ struct fst_iface_info{
 	u8   addr[ETH_ALEN];
 	u8   priority;
 	u32  llt;
+	u8   manual_enslave;
 };
 
 /**
@@ -263,6 +269,9 @@ int fst_session_transfer(u32 session_id);
  */
 int fst_session_teardown(u32 session_id);
 
+#ifdef __cplusplus
+} // extern "C"
+#endif
 
 #endif /*  __FST_CTRL_H__ */
 
