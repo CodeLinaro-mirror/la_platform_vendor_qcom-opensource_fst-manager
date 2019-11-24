@@ -267,6 +267,34 @@ static Boolean fst_ctrl_notify(char *buf, size_t len)
 
 		global_ntfy_cb(global_ntfy_cb_ctx, evt_data.session_id,
 			       evt_data.event_type, &evt_data.extra);
+	} else if (os_strstr(p, WPA_EVENT_SCAN_STARTED)) {
+		char *ifname;
+
+		if (defstrcmp(p, "IFNAME"))
+			return FALSE;
+		ifname = get_pval(p, "Ifname");
+		if (!ifname)
+			return FALSE;
+		p = strchr(ifname, ' ');
+		if (p)
+			*p = '\0';
+
+		global_ntfy_cb(global_ntfy_cb_ctx, FST_INVALID_SESSION_ID,
+			EVENT_FST_SCAN_STARTED, ifname);
+	} else if (os_strstr(p, WPA_EVENT_SCAN_RESULTS)) {
+		char *ifname;
+
+		if (defstrcmp(p, "IFNAME"))
+			return FALSE;
+		ifname = get_pval(p, "Ifname");
+		if (!ifname)
+			return FALSE;
+		p = strchr(ifname, ' ');
+		if (p)
+			*p = '\0';
+
+		global_ntfy_cb(global_ntfy_cb_ctx, FST_INVALID_SESSION_ID,
+			EVENT_FST_SCAN_COMPLETED, ifname);
 	}
 
 	return FALSE;

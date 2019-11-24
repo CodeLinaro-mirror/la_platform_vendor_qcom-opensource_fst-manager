@@ -1,7 +1,7 @@
 /*
  * FST Manager implementation
  *
- * Copyright (c) 2015-2016, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2015-2016, 2019 The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -599,6 +599,10 @@ static void _fst_mgr_peer_try_to_initiate_next_setup(struct fst_mgr_peer *p,
 {
 	struct fst_mgr_iface *new_i;
 	u32 llt;
+
+	if (!fst_is_supplicant())
+		/* AP doesn't initiate sessions */
+		return;
 
 	if (p->session && _fst_mgr_session_is_in_progress(p->session)) {
 		fst_mgr_printf(MSG_WARNING,
@@ -1545,6 +1549,11 @@ static void _fst_mgr_on_setup(struct fst_mgr *mgr, u32 session_id)
 	struct fst_mgr_peer    *p;
 	struct fst_session_info sinfo;
 
+	if (fst_is_supplicant()) {
+		fst_mgr_printf(MSG_ERROR, "drop unexpected FST setup request from AP");
+		return;
+	}
+
 	memset(&sinfo, 0, sizeof(sinfo));
 
 	if (fst_session_get_info(session_id, &sinfo)) {
@@ -1640,6 +1649,7 @@ static void _fst_mgr_ctrl_notification_cb_func(void *cb_ctx,
 	struct fst_mgr         *mgr = cb_ctx;
 	struct fst_mgr_group   *g   = NULL;
 	struct fst_mgr_session *s   = NULL;
+	struct fst_mgr_iface   *iface;
 
 	if (event_type != EVENT_FST_SETUP &&
 		session_id != FST_INVALID_SESSION_ID) {
@@ -1682,6 +1692,27 @@ static void _fst_mgr_ctrl_notification_cb_func(void *cb_ctx,
 		break;
 	case EVENT_PEER_STATE_CHANGED:
 		_fst_mgr_on_peer_state_changed(mgr, extra);
+		break;
+	case EVENT_FST_SCAN_STARTED:
+		fst_mgr_printf(MSG_INFO, "scan started on %s", (char *)extra);
+
+		g = _fst_mgr_group_by_ifname(mgr, extra, &iface);
+		if (!g) {
+			fst_mgr_printf(MSG_ERROR, "no group found for iface %s", extra);
+			break;
+		}
+
+		fst_rate_upgrade_on_scan_started(&g->info, extra);
+		break;
+	case EVENT_FST_SCAN_COMPLETED:
+		fst_mgr_printf(MSG_INFO, "scan complete on %s", (char *)extra);
+		g = _fst_mgr_group_by_ifname(mgr, extra, &iface);
+		if (!g) {
+			fst_mgr_printf(MSG_ERROR, "no group found for iface %s", extra);
+			break;
+		}
+
+		fst_rate_upgrade_on_scan_completed(&g->info, extra);
 		break;
 	default:
 		fst_mgr_printf(MSG_WARNING, "session %u: unknown event #%d",
@@ -1948,4 +1979,52 @@ int fst_manager_rename_group_interface(const char *gname, const char *ifname,
 	}
 
 	return fst_cfgmgr_rename_interface(gname, ifname, newifname);
+}
+
+int fst_manager_session_transfer(const char *old_ifname, const u8 *peer_addr)
+{
+	struct fst_mgr_group *g;
+	struct fst_mgr_peer *p;
+	struct fst_mgr_iface *i;
+
+	g = _fst_mgr_group_by_ifname(&g_fst_mgr, old_ifname, &i);
+	if (!g) {
+		fst_mgr_printf(MSG_ERROR, "iface %s: no group found", old_ifname);
+		return -1;
+	}
+
+	p = _fst_mgr_group_peer_by_addr(g, peer_addr);
+	if (!p) {
+		fst_mgr_printf(MSG_ERROR, "group %s: peer " MACSTR ": not found",
+			g->info.id, MAC2STR(peer_addr));
+		return -1;
+	}
+
+	if (!p->session) {
+		fst_mgr_printf(MSG_INFO, "no session for peer " MACSTR, MAC2STR(peer_addr));
+		return -1;
+	}
+
+	if (i != _fst_mgr_session_get_old_iface(p->session) ||
+		!_fst_mgr_session_is_ready(p->session)) {
+		fst_mgr_printf(MSG_INFO, "session doesn't match for peer " MACSTR, MAC2STR(peer_addr));
+		return -1;
+	}
+
+	fst_mgr_printf(MSG_INFO, "group %s: peer " MACSTR ": initiating switch",
+		g->info.id, MAC2STR(peer_addr));
+	fst_mgr_printf_session_info(p->session);
+
+	if (!_fst_mgr_session_transfer(p->session)) {
+		_fst_mgr_peer_set_active_iface(p, p->session->new_iface, g->drv);
+	} else {
+		fst_mgr_printf(MSG_ERROR, "group %s: peer " MACSTR
+			": switch failed, deinitializing session",
+			g->info.id, MAC2STR(peer_addr));
+		_fst_mgr_peer_session_deinit(p, TRUE);
+	}
+
+	_fst_mgr_peer_try_to_initiate_next_setup(p, g);
+
+	return 0;
 }

@@ -1,7 +1,7 @@
 /*
  * FST Manager: Rate Upgrade
  *
- * Copyright (c) 2015-2016, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2015-2016, 2019, The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -35,6 +35,7 @@
 #include <stdio.h>
 #include "utils/list.h"
 #include "fst_rateupg.h"
+#include "fst_tpoll.h"
 
 #define FST_MGR_COMPONENT "RATEUPG"
 #include "fst_manager.h"
@@ -52,6 +53,7 @@ struct rate_upgrade_group {
 	struct fst_iface_info *slaves;
 	int                    slave_cnt;
 	struct dl_list         acl_macs;
+	Boolean is_duped;
 	struct dl_list         lentry;
 };
 
@@ -67,6 +69,10 @@ static struct rate_upgrade_mac *find_rate_upgrade_mac(
 	struct rate_upgrade_group *g, const u8 *addr)
 {
 	struct rate_upgrade_mac *p;
+
+	if (!addr)
+		return dl_list_first(&g->acl_macs, struct rate_upgrade_mac, lentry);
+
 	dl_list_for_each(p, &g->acl_macs, struct rate_upgrade_mac, lentry)
 		if (!os_memcmp(p->addr, addr, ETH_ALEN))
 			return p;
@@ -145,6 +151,12 @@ static void deinit_rate_upgrade_group(struct rate_upgrade_group *g)
 
 int fst_rate_upgrade_init(struct fst_ini_config *h)
 {
+	int res;
+
+	res = fst_tpoll_init();
+	if (res)
+		return res;
+
 	os_memset(&g_rateupg_mgr, 0, sizeof(g_rateupg_mgr));
 	dl_list_init(&g_rateupg_mgr.groups);
 	g_rateupg_mgr_initialized = 1;
@@ -162,6 +174,8 @@ void fst_rate_upgrade_deinit()
 		}
 		g_rateupg_mgr_initialized = 0;
 	}
+
+	fst_tpoll_deinit();
 }
 
 int fst_rate_upgrade_add_group(const struct fst_group_info *group)
@@ -280,7 +294,7 @@ int fst_rate_upgrade_del_group(const struct fst_group_info *group)
 	deinit_rate_upgrade_group(g);
 	return 0;
 }
-static int fst_dup_connection_sta(const struct rate_upgrade_group *g,
+static int fst_dup_connection_sta(struct rate_upgrade_group *g,
 				  const char *iface, const u8* addr)
 {
 	int i;
@@ -340,6 +354,9 @@ static int fst_dup_connection_sta(const struct rate_upgrade_group *g,
 			mbies_size -= mbie->len + 2;
 		}
 	}
+
+	g->is_duped = TRUE;
+
 	os_free(str_mbies);
 	os_free(mbies);
 	return 0;
@@ -353,7 +370,7 @@ error_mbie:
 	return -1;
 }
 
-static int fst_dup_connection_ap(const struct rate_upgrade_group *g,
+static int fst_dup_connection_ap(struct rate_upgrade_group *g,
 				 const u8* addr)
 {
 	int i;
@@ -366,6 +383,9 @@ static int fst_dup_connection_ap(const struct rate_upgrade_group *g,
 			goto error_connect;
 		}
 	}
+
+	g->is_duped = TRUE;
+
 	return 0;
 
 error_connect:
@@ -404,7 +424,10 @@ int fst_rate_upgrade_on_connect(const struct fst_group_info *group,
 	}
 
 	if (fst_is_supplicant())
-		res = fst_dup_connection_sta(g, iface, addr);
+		/* for STA start traffic poller. dup connection takes place
+		 * upon high tput on master.
+		 */
+		res = fst_tpoll_start(group);
 	else
 		res = fst_dup_connection_ap(g, addr);
 
@@ -412,6 +435,7 @@ int fst_rate_upgrade_on_connect(const struct fst_group_info *group,
 		return res;
 
 error_acl_file:
+	fst_tpoll_stop();
 	del_rate_upgrade_mac(p);
 	return -1;
 }
@@ -433,6 +457,8 @@ int fst_rate_upgrade_on_disconnect(const struct fst_group_info *group,
 		return -1;
 	}
 
+	fst_tpoll_stop();
+
 	del_rate_upgrade_mac(p);
 
 	if (update_acl_file(g)) {
@@ -447,6 +473,8 @@ int fst_rate_upgrade_on_disconnect(const struct fst_group_info *group,
 			res = -1;
 		}
 	}
+
+	g->is_duped = FALSE;
 
 	return res;
 }
@@ -469,6 +497,8 @@ void fst_rate_upgrade_on_release(const struct fst_group_info *group,
 
 		break;
 	}
+
+	g->is_duped = FALSE;
 }
 
 void fst_rate_upgrade_on_switch_completed(const struct fst_group_info *group,
@@ -520,4 +550,98 @@ void fst_rate_upgrade_rename_interface(const char *gname, const char *ifname, co
 			break;
 		}
 	}
+}
+
+void fst_rate_upgrade_high_traffic(const struct fst_group_info *group)
+{
+	int res;
+	struct rate_upgrade_group *g;
+	struct rate_upgrade_mac *peer;
+
+	g = find_rate_upgrade_group(group->id);
+	if (!g)
+		return;
+
+	if (g->is_duped) {
+		fst_mgr_printf(MSG_INFO, "connection already duplicated, ignore");
+		return;
+	}
+
+	peer = find_rate_upgrade_mac(g, NULL);
+	if (peer == NULL) {
+		fst_mgr_printf(MSG_ERROR, "peer address not found");
+		return;
+	}
+
+	res = fst_dup_connection_sta(g, g->master, peer->addr);
+	if (res) {
+		fst_mgr_printf(MSG_ERROR, "dup connection failed, addr " MACSTR, MAC2STR(peer->addr));
+	}
+}
+
+void fst_rate_upgrade_low_traffic(const struct fst_group_info *group)
+{
+	int i, res;
+	struct rate_upgrade_group *g;
+	struct rate_upgrade_mac *peer;
+
+	g = find_rate_upgrade_group(group->id);
+	if (!g)
+		return;
+
+	if (!g->is_duped) {
+		fst_mgr_printf(MSG_INFO, "connection not duplicated, ignore");
+		return;
+	}
+
+	peer = find_rate_upgrade_mac(g, NULL);
+	if (peer == NULL) {
+		fst_mgr_printf(MSG_ERROR, "peer address not found");
+		return;
+	}
+
+	for (i = 0; i < g->slave_cnt; i++) {
+		res = fst_manager_session_transfer(g->slaves[i].name, peer->addr);
+		if (res) {
+			fst_mgr_printf(MSG_ERROR, "session transfer failed");
+		}
+
+		if (fst_dedup_connection(&g->slaves[i], g->acl_fname)) {
+			fst_mgr_printf(MSG_ERROR, "Cannot dedup iface %s", g->slaves[i].name);
+		}
+	}
+
+	g->is_duped = FALSE;
+}
+
+void fst_rate_upgrade_on_scan_started(const struct fst_group_info *group,
+	const char *iface)
+{
+	struct rate_upgrade_group *g;
+
+	g = find_rate_upgrade_group(group->id);
+	if (!g)
+		return;
+
+	if (!os_strcmp(iface, g->master))
+		return;
+
+	/* pause traffic poller upon scan on slave interface */
+	fst_tpoll_pause();
+}
+
+void fst_rate_upgrade_on_scan_completed(const struct fst_group_info *group,
+	const char *iface)
+{
+	struct rate_upgrade_group *g;
+
+	g = find_rate_upgrade_group(group->id);
+	if (!g)
+		return;
+
+	if (!os_strcmp(iface, g->master))
+		return;
+
+	/* resume traffic poller upon scan complete on slave interface */
+	fst_tpoll_resume();
 }
