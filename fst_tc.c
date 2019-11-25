@@ -986,7 +986,7 @@ void fst_tc_unregister_iface(struct fst_tc *f, const char *ifname)
 	struct fst_tc_iface *i;
 
 	dl_list_for_each(i, &f->ifaces, struct fst_tc_iface, ifaces_lentry) {
-		if (os_strcmp(i->ifname, ifname)) {
+		if (!os_strcmp(i->ifname, ifname)) {
 			dl_list_del(&i->ifaces_lentry);
 			os_free(i);
 			break;
