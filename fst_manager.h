@@ -35,6 +35,7 @@
 
 #include "utils/common.h"
 #include "common/ieee802_11_defs.h"
+#include "common/defs.h"
 
 #ifndef FST_MGR_COMPONENT
 #error "FST_MGR_COMPONENT has to be defined"
@@ -69,7 +70,23 @@ extern unsigned int fst_debug_level;
 	} while (0)
 
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
 int  fst_manager_init(void);
 void fst_manager_deinit(void);
 const u8 *fst_mgr_get_addr_from_mbie(struct multi_band_ie *mbie);
+void fst_manager_terminate(void);
+int fst_manager_enslave(const char *gname, const char* ifname, Boolean enslave);
+int fst_manager_is_enslaved(const char *gname, const char* ifname,
+	Boolean *isEnslaved);
+int fst_manager_set_mac_address(const char *ifname, const u8 *mac);
+int fst_manager_set_mux_iface_name(const char *gname, const char *ifname);
+int fst_manager_rename_group_interface(const char *gname, const char *ifname,
+	const char *newifname);
+#ifdef __cplusplus
+} // extern "C"
+#endif
+
 #endif /* __FST_MANAGER_H__ */
