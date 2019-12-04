@@ -2,6 +2,7 @@ LOCAL_PATH := $(call my-dir)
 PKG_CONFIG ?= pkg-config
 
 INCLUDES = $(LOCAL_PATH)
+INCLUDES += $(LOCAL_PATH)/hidl
 INCLUDES += $(LOCAL_PATH)/external
 INCLUDES += $(LOCAL_PATH)/external/common
 INCLUDES += $(LOCAL_PATH)/external/fst
@@ -20,6 +21,11 @@ OBJS += fst_cfgmgr.c
 OBJS += fst_ini_conf.c
 OBJS += fst_rateupg.c
 OBJS += fst_capconfigstore.cpp
+
+OBJS += hidl/fst_hidl.cpp
+OBJS += hidl/hidl_manager.cpp
+OBJS += hidl/FstManager.cpp
+OBJS += hidl/FstGroup.cpp
 
 OBJS += external/wpa_ctrl.c
 OBJS += external/eloop.c
@@ -48,11 +54,13 @@ include $(BUILD_PREBUILT)
 
 include $(CLEAR_VARS)
 LOCAL_MODULE := fstman
+LOCAL_INIT_RC := vendor.qti.hardware.fstman@1.0-service.rc
 LOCAL_VENDOR_MODULE := true
 LOCAL_SHARED_LIBRARIES := libnl
 LOCAL_SHARED_LIBRARIES += libcutils liblog
 LOCAL_SHARED_LIBRARIES += libutils libhidlbase libhidltransport
 LOCAL_SHARED_LIBRARIES += vendor.qti.hardware.capabilityconfigstore@1.0
+LOCAL_SHARED_LIBRARIES += vendor.qti.hardware.fstman@1.0
 
 LOCAL_HEADER_LIBRARIES += libcutils_headers
 LOCAL_CFLAGS := $(L_CFLAGS)
