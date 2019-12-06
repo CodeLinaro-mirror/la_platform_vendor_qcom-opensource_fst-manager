@@ -229,6 +229,9 @@ int fst_rate_upgrade_add_group(const struct fst_group_info *group)
 	ctrl_iface_dir_len = fst_ini_config_get_slave_ctrl_interface(
 		g_rateupg_mgr.iniconf, ctrl_iface_dir, sizeof(ctrl_iface_dir));
 	for (i = 0; i < g->slave_cnt; i++) {
+		if (ifaces[i].manual_enslave)
+			continue;
+
 		if (fst_add_iface(master, &ifaces[i], g->acl_fname,
 				(ctrl_iface_dir_len > 0) ? ctrl_iface_dir : NULL)) {
 			fst_mgr_printf(MSG_ERROR,
@@ -384,7 +387,7 @@ int fst_rate_upgrade_on_connect(const struct fst_group_info *group,
 
 	if (find_rate_upgrade_mac(g, addr)) {
 		fst_mgr_printf(MSG_WARNING, "MAC " MACSTR
-			"is already connected", MAC2STR(addr));
+			" is already connected", MAC2STR(addr));
 		return 0;
 	}
 
@@ -448,6 +451,26 @@ int fst_rate_upgrade_on_disconnect(const struct fst_group_info *group,
 	return res;
 }
 
+void fst_rate_upgrade_on_release(const struct fst_group_info *group,
+	const char *iface)
+{
+	int i;
+	struct rate_upgrade_group *g = find_rate_upgrade_group(group->id);
+
+	if (!g)
+		return;
+
+	for (i = 0; i < g->slave_cnt; i++) {
+		if (os_strcmp(g->slaves[i].name, iface))
+			continue;
+
+		if (fst_dedup_connection(&g->slaves[i], g->acl_fname))
+			fst_mgr_printf(MSG_ERROR, "failed to disconnect iface %s", g->slaves[i].name);
+
+		break;
+	}
+}
+
 void fst_rate_upgrade_on_switch_completed(const struct fst_group_info *group,
 	const char *old_iface, const char *new_iface, const u8* old_peer_addr)
 {
@@ -476,4 +499,25 @@ void fst_rate_upgrade_on_switch_completed(const struct fst_group_info *group,
 	ret = fst_disconnect_peer(old_iface, old_peer_addr);
 	if (ret)
 		fst_mgr_printf(MSG_ERROR, "failed to disconnect peer");
+}
+
+void fst_rate_upgrade_rename_interface(const char *gname, const char *ifname, const char *newifname)
+{
+	struct rate_upgrade_group *g;
+	int i;
+
+	g = find_rate_upgrade_group(gname);
+	if (!g) {
+		fst_mgr_printf(MSG_INFO, "%s is not a rate upgrade group", gname);
+		return;
+	}
+
+	if (!os_strcmp(g->master, ifname))
+		os_strlcpy(g->master, newifname, sizeof(g->master));
+	for (i = 0; i < g->slave_cnt; i++) {
+		if (!os_strcmp(g->slaves[i].name, ifname)) {
+			os_strlcpy(g->slaves[i].name, newifname, sizeof(g->slaves[i].name));
+			break;
+		}
+	}
 }
