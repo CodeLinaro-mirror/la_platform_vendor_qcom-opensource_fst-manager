@@ -49,6 +49,7 @@
 #include "fst_cfgmgr.h"
 #ifdef ANDROID
 #include "fst_capconfigstore.h"
+#include "fst_hidl.h"
 #endif
 
 #define DEFAULT_FST_INIT_RETRY_PERIOD_SEC 1
@@ -66,6 +67,7 @@ Boolean      fst_force_nc = FALSE;
 static Boolean fst_main_do_loop = FALSE;
 static Boolean fst_continuous_loop = FALSE;
 static Boolean terminate_signalled = FALSE;
+static Boolean init_done = FALSE;
 
 static void fst_manager_signal_terminate(int sig)
 {
@@ -78,6 +80,12 @@ static void fst_manager_eloop_terminate(int sig, void *signal_ctx)
 {
 	eloop_terminate();
 	fst_manager_signal_terminate(sig);
+}
+
+void fst_manager_terminate(void)
+{
+	fst_main_do_loop = FALSE;
+	eloop_terminate();
 }
 
 static void usage(const char *prog)
@@ -106,21 +114,35 @@ static void usage(const char *prog)
 
 }
 
-void main_loop(const char *ctrl_iface)
+void try_to_init(void *eloop_ctx, void *ctx)
 {
+	const char *ctrl_iface = (const char *)ctx;
+
 	if (!fst_ctrl_create(ctrl_iface, fst_ping_interval)) {
 		fst_mgr_printf(MSG_ERROR, "cannot create fst_ctrl");
-		goto error_fst_ctrl_create;
+		goto again;
 	}
 
 	if (fst_manager_init()) {
 		fst_mgr_printf(MSG_ERROR, "cannot init fst manager");
-		goto error_fst_manager_init;
+		goto error_init;
 	}
 
+	init_done = TRUE;
+
+	return;
+
+error_init:
+	fst_ctrl_free();
+again:
+	eloop_register_timeout(DEFAULT_FST_INIT_RETRY_PERIOD_SEC, 0, try_to_init, NULL, (void*)ctrl_iface);
+}
+
+void main_loop(const char *ctrl_iface)
+{
 	if (eloop_register_signal_terminate(fst_manager_eloop_terminate, NULL)) {
 		fst_mgr_printf(MSG_ERROR, "eloop_register_signal_terminate");
-		goto error_eloop_register_signal_terminate;
+		return;
 	}
 
 	eloop_run();
@@ -129,12 +151,11 @@ void main_loop(const char *ctrl_iface)
 	if (!fst_continuous_loop)
 		fst_main_do_loop = FALSE;
 
-error_eloop_register_signal_terminate:
-	fst_manager_deinit();
-error_fst_manager_init:
-	fst_ctrl_free();
-error_fst_ctrl_create:
-	return;
+	if (init_done) {
+		fst_manager_deinit();
+		fst_ctrl_free();
+		init_done = FALSE;
+	}
 }
 
 #ifdef ANDROID
@@ -195,10 +216,12 @@ static int create_fstman_ini_file(int softap_mode, char *buf, int len)
 		 "rate_upgrade_acl_file=/data/vendor/wifi/fst_rate_upgrade.accept\n"
 		 "\n"
 		 "[%s]\n" /* wlan0 */
+		 "manual_enslave=1\n"
 		 "priority=100\n"
 		 "default_llt=3600\n"
 		 "\n"
 		 "[%s]\n" /* wigig0 */
+		 "manual_enslave=1\n"
 		 "priority=110\n"
 		 "wpa_group=GCMP\n"
 		 "wpa_pairwise=GCMP\n"
@@ -279,6 +302,9 @@ int main(int argc, char *argv[])
 	char *fstman_config_file = NULL;
 	int opt, i, mode;
 	char buf[MAX_CTRL_IFACE_SIZE];
+#ifdef ANDROID
+	void *priv;
+#endif
 
 	while ((opt = getopt_long_only(argc, argv, short_opts, long_opts, NULL))
 	       != -1) {
@@ -393,9 +419,19 @@ int main(int argc, char *argv[])
 		goto error_eloop_init;
 	}
 
+#ifdef ANDROID
+	priv = fst_hidl_init();
+	if (!priv) {
+		fst_mgr_printf(MSG_ERROR, "cannot init HIDL");
+		goto error_hidl_init;
+	}
+#endif
+
 	signal(SIGINT, fst_manager_signal_terminate);
 	signal(SIGTERM, fst_manager_signal_terminate);
 	while (TRUE) {
+		eloop_cancel_timeout(try_to_init, NULL, NULL);
+		eloop_register_timeout(0, 0, try_to_init, NULL, (void*)ctrl_iface);
 		main_loop(ctrl_iface);
 		if (!fst_main_do_loop || terminate_signalled)
 			break;
@@ -404,9 +440,13 @@ int main(int argc, char *argv[])
 		os_sleep(DEFAULT_FST_INIT_RETRY_PERIOD_SEC, 0);
 	}
 
-	eloop_destroy();
 	res = 0;
+#ifdef ANDROID
+	fst_hidl_deinit(priv);
+#endif
 
+error_hidl_init:
+	eloop_destroy();
 error_eloop_init:
 error_ctrl_iface:
 	fst_cfgmgr_deinit();
