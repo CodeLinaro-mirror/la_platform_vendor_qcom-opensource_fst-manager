@@ -35,7 +35,7 @@
 
 #include "fst_ctrl.h"
 
-int fst_tpoll_init();
+int fst_tpoll_init(int interval, int alpha);
 void fst_tpoll_deinit();
 int fst_tpoll_start(const struct fst_group_info *group);
 void fst_tpoll_stop();

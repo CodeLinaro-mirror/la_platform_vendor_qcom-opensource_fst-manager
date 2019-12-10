@@ -44,10 +44,6 @@
 #define Mbps2Bpms(t) (t * 1000 * 1000 / 1000 / 8)
 #define OS_RELTIME2MS(t) (t.sec * 1000 + t.usec / 1000)
 
-static const char FST_TPOLL_INTERVAL_KEY_NAME[] = "fst.tpoll.interval.ms";
-#define FST_TPOLL_INTERVAL_MS "100"
-static const char FST_TPOLL_ALPHA_KEY_NAME[] = "fst.tpoll.alpha";
-#define FST_TPOLL_ALPHA "40" /* percentage */
 static const char FST_TPOLL_LOW_THRESH_KEY_NAME[] = "fst.tpoll.low.thresh.mbps";
 #define FST_TPOLL_LOW_TRAFFIC_THRESH "10"
 static const char FST_TPOLL_HIGH_THRESH_KEY_NAME[] = "fst.tpoll.high.thresh.mbps";
@@ -126,7 +122,7 @@ out:
 static void fst_tpoll_timer(void *eloop_ctx, void *timeout_ctx)
 {
 	unsigned long long total_bytes;
-	int res, tput, new_avg;
+	int res, tput, new_avg = g_fst_tpoll.prev_avg;
 	Boolean detected_high = FALSE, detected_low = FALSE;
 
 	res = fst_tpoll_read_bytes(&total_bytes);
@@ -135,7 +131,6 @@ static void fst_tpoll_timer(void *eloop_ctx, void *timeout_ctx)
 
 	if (total_bytes < g_fst_tpoll.prev_total_bytes) {
 		fst_mgr_printf(MSG_WARNING, "invalid sample, total_bytes (%llu) < prev_total_bytes (%llu)", total_bytes, g_fst_tpoll.prev_total_bytes);
-		g_fst_tpoll.prev_total_bytes = total_bytes;
 		goto out;
 	}
 
@@ -153,12 +148,8 @@ static void fst_tpoll_timer(void *eloop_ctx, void *timeout_ctx)
 	/* Exponential Filtering */
 	new_avg = (g_fst_tpoll.alpha * tput + (100 - g_fst_tpoll.alpha) * g_fst_tpoll.prev_avg) / 100;
 
-	os_get_reltime(&g_fst_tpoll.prev_sample_time);
-	g_fst_tpoll.prev_total_bytes = total_bytes;
-	g_fst_tpoll.prev_avg = new_avg;
-	g_fst_tpoll.num_samples++;
 
-	if (g_fst_tpoll.num_samples < FST_TPOLL_MIN_SAMPLES) {
+	if (++g_fst_tpoll.num_samples < FST_TPOLL_MIN_SAMPLES) {
 		/* not enough samples to make decisions */
 		goto out;
 	}
@@ -181,16 +172,23 @@ static void fst_tpoll_timer(void *eloop_ctx, void *timeout_ctx)
 	}
 
 	if (detected_high) {
-		fst_mgr_printf(MSG_INFO, "detected high traffic");
+		fst_mgr_printf(MSG_INFO, "detected high traffic, bytes %llu => %llu, tput %d, avg %d => %d",
+			g_fst_tpoll.prev_total_bytes, total_bytes, tput * 8 / 1000,
+			g_fst_tpoll.prev_avg * 8 / 1000, new_avg * 8 / 1000);
 		fst_rate_upgrade_high_traffic(g_fst_tpoll.group);
 		g_fst_tpoll.state = FST_TPOLL_STATE_DETECTED_HIGH;
 	} else if (detected_low) {
-		fst_mgr_printf(MSG_INFO, "detected low traffic");
+		fst_mgr_printf(MSG_INFO, "detected low traffic, bytes %llu => %llu, tput %d, avg %d => %d",
+			g_fst_tpoll.prev_total_bytes, total_bytes, tput * 8 / 1000,
+			g_fst_tpoll.prev_avg * 8 / 1000, new_avg * 8 / 1000);
 		fst_rate_upgrade_low_traffic(g_fst_tpoll.group);
 		g_fst_tpoll.state = FST_TPOLL_STATE_DETECTED_LOW;
 	}
 
 out:
+	os_get_reltime(&g_fst_tpoll.prev_sample_time);
+	g_fst_tpoll.prev_total_bytes = total_bytes;
+	g_fst_tpoll.prev_avg = new_avg;
 	eloop_register_timeout(0, g_fst_tpoll.interval_ms * 1000, fst_tpoll_timer, NULL, NULL);
 }
 
@@ -257,21 +255,17 @@ void fst_tpoll_resume()
 	eloop_register_timeout(0, 0, fst_tpoll_timer, NULL, NULL);
 }
 
-int fst_tpoll_init()
+int fst_tpoll_init(int interval, int alpha)
 {
 	char buf[64] = { '\0' };
 
 	os_memset(&g_fst_tpoll, 0, sizeof(g_fst_tpoll));
 
-	fst_get_config_string(FST_TPOLL_INTERVAL_KEY_NAME,
-		FST_TPOLL_INTERVAL_MS, buf, sizeof(buf));
-	g_fst_tpoll.interval_ms = strtoul(buf, NULL, 0);
+	g_fst_tpoll.interval_ms = interval;
 	if (g_fst_tpoll.interval_ms <= 0)
 		return -1;
 
-	fst_get_config_string(FST_TPOLL_ALPHA_KEY_NAME,
-		FST_TPOLL_ALPHA, buf, sizeof(buf));
-	g_fst_tpoll.alpha = strtoul(buf, NULL, 0);
+	g_fst_tpoll.alpha = alpha;
 	if (g_fst_tpoll.alpha <= 0 || g_fst_tpoll.alpha > 100)
 		return -1;
 

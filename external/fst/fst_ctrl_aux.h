@@ -37,6 +37,7 @@ enum fst_event_type {
 	/* FST Manager internal events */
 	EVENT_FST_SCAN_STARTED   = 100,
 	EVENT_FST_SCAN_COMPLETED,
+	EVENT_FST_SIGNAL_CHANGE,
 };
 
 enum fst_reason {

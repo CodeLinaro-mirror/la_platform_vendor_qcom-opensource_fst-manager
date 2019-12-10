@@ -64,5 +64,7 @@ void fst_rate_upgrade_on_scan_started(const struct fst_group_info *group,
 	const char *iface);
 void fst_rate_upgrade_on_scan_completed(const struct fst_group_info *group,
 	const char *iface);
+void fst_rate_upgrade_on_signal_change(const struct fst_group_info *group,
+	const char *iface);
 
 #endif /* __FST_RATEUPG_H */
