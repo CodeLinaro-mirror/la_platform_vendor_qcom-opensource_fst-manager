@@ -74,5 +74,10 @@ int fst_ini_config_get_txqueuelen(struct fst_ini_config *h, const char *gname);
 int fst_ini_config_get_slave_ctrl_interface(struct fst_ini_config *h,
 	char *buf, int len);
 
+int fst_ini_config_set_mux_ifname(struct fst_ini_config *h,
+	const char *gname, const char *newname);
+int fst_ini_config_rename_interface(struct fst_ini_config *h,
+	const char *gname, const char *ifname, const char *newname);
+
 #endif /*  __FST_INI_CONF_H__ */
 
