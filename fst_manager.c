@@ -382,10 +382,6 @@ _fst_mgr_session_set_link_loss(struct fst_mgr_session *s, bool fst_link_loss)
 	struct fst_mgr_peer *p = NULL;
 	struct fst_mgr_peer_iface *pi;
 
-	if (fst_is_supplicant())
-		/* on STA side, signal_monitor (CQM) is used instead */
-		return;
-
 	p = _fst_mgr_group_peer_by_session(s->group, s);
 	if (!p) {
 		fst_mgr_printf(MSG_WARNING, "couldn't find peer");
