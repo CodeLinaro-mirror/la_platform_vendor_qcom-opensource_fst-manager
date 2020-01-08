@@ -21,6 +21,7 @@ OBJS += fst_cfgmgr.c
 OBJS += fst_ini_conf.c
 OBJS += fst_rateupg.c
 OBJS += fst_capconfigstore.cpp
+OBJS += fst_tpoll.c
 
 OBJS += hidl/fst_hidl.cpp
 OBJS += hidl/hidl_manager.cpp
