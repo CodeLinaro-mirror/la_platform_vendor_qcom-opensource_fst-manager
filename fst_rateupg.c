@@ -53,7 +53,6 @@ static const char FST_CONFIG_ENTRY_MCS_KEY_NAME[] = "fst.config.entry.mcs";
 static const char FST_CONFIG_EXIT_MCS_KEY_NAME[] = "fst.config.exit.mcs";
 #define FST_CONFIG_EXIT_MCS "3"
 
-/* taken from wmi.h */
 enum wmi_fst_switch_sensitivity_level {
 	WMI_FST_SWITCH_SENSITIVITY_LOW	= 0x00,
 	WMI_FST_SWITCH_SENSITIVITY_MED	= 0x01,
