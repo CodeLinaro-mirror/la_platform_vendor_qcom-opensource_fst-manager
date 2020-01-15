@@ -1279,3 +1279,8 @@ int fst_signal_monitor(const char *iface, int thresh, int hyst)
 	return do_simple_command("IFNAME=%s SIGNAL_MONITOR THRESHOLD=%d HYSTERESIS=%d",
 		iface, thresh, hyst);
 }
+
+void fst_ctrl_bss_flush(const char *iface)
+{
+	do_command_ex(NULL, NULL, "IFNAME=", "%s BSS_FLUSH 0", iface);
+}
