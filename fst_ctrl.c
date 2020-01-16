@@ -1038,6 +1038,8 @@ static int fst_dup_station(const char *master,
 		}
 	}
 
+	do_command_ex(NULL, NULL, "IFNAME=", "%s SET_NETWORK %d enable_edmg 1", iface->name, netid);
+
 	do_command_ex(NULL, NULL, "IFNAME=", "%s SCAN_INTERVAL %d", iface->name, scan_interval);
 
 	ret = do_simple_command("IFNAME=%s SELECT_NETWORK %d", iface->name, netid);
