@@ -91,6 +91,9 @@ int set_iface_up(const char *ifname, Boolean up);
 int get_iface_flags(const char *ifname, short int *flags);
 int fst_iface_enslave(struct fst_group_info *ginfo, const char *ifname, Boolean enslave);
 int fst_set_mac_address(struct fst_group_info *ginfo, const u8 *mac);
+void fst_cfgmgr_on_scan_started(const struct fst_group_info *group, const char *iface);
+void fst_cfgmgr_on_scan_completed(const struct fst_group_info *group, const char *iface);
+void fst_cfgmgr_on_signal_change(const struct fst_group_info *group, const char *iface);
 
 #ifdef __cplusplus
 } // extern "C"
