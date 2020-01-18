@@ -267,6 +267,49 @@ static Boolean fst_ctrl_notify(char *buf, size_t len)
 
 		global_ntfy_cb(global_ntfy_cb_ctx, evt_data.session_id,
 			       evt_data.event_type, &evt_data.extra);
+	} else if (os_strstr(p, WPA_EVENT_SCAN_STARTED)) {
+		char *ifname;
+
+		if (defstrcmp(p, "IFNAME"))
+			return FALSE;
+		ifname = get_pval(p, "Ifname");
+		if (!ifname)
+			return FALSE;
+		p = strchr(ifname, ' ');
+		if (p)
+			*p = '\0';
+
+		global_ntfy_cb(global_ntfy_cb_ctx, FST_INVALID_SESSION_ID,
+			EVENT_FST_SCAN_STARTED, ifname);
+	} else if (os_strstr(p, WPA_EVENT_SCAN_RESULTS)) {
+		char *ifname;
+
+		if (defstrcmp(p, "IFNAME"))
+			return FALSE;
+		ifname = get_pval(p, "Ifname");
+		if (!ifname)
+			return FALSE;
+		p = strchr(ifname, ' ');
+		if (p)
+			*p = '\0';
+
+		global_ntfy_cb(global_ntfy_cb_ctx, FST_INVALID_SESSION_ID,
+			EVENT_FST_SCAN_COMPLETED, ifname);
+	} else if (os_strstr(p, WPA_EVENT_SIGNAL_CHANGE)) {
+		/* above=%d signal=%d noise=%d txrate=%d */
+		char *ifname;
+
+		if (defstrcmp(p, "IFNAME"))
+			return FALSE;
+		ifname = get_pval(p, "Ifname");
+		if (!ifname)
+			return FALSE;
+		p = strchr(ifname, ' ');
+		if (p)
+			*p = '\0';
+
+		global_ntfy_cb(global_ntfy_cb_ctx, FST_INVALID_SESSION_ID,
+			EVENT_FST_SIGNAL_CHANGE, ifname);
 	}
 
 	return FALSE;
@@ -824,7 +867,7 @@ static int fst_dedup_station(const struct fst_iface_info *iface)
 }
 
 static int fst_dup_station(const char *master,
-	const struct fst_iface_info *iface, const u8 *bssid)
+	const struct fst_iface_info *iface, const u8 *bssid, u32 freq)
 {
 	char buf[4096];
 	char cmd[256];
@@ -920,6 +963,15 @@ static int fst_dup_station(const char *master,
 		goto error_set;
 	}
 
+	if (freq != 0) {
+		ret = do_simple_command("IFNAME=%s SET_NETWORK %d scan_freq %d",
+			iface->name, netid, freq);
+		if (ret < 0) {
+			fst_mgr_printf(MSG_ERROR, "Set frequency for %d failed", netid);
+			goto error_set;
+		}
+	}
+
 	if (os_strcmp(key_mgmt, "NONE")) {
 		/* The target network is WPA-PSK */
 		strstart = buf;
@@ -999,11 +1051,11 @@ error_master_status:
 }
 
 int fst_dup_connection(const struct fst_iface_info *iface,
-	const char *master, const u8 *addr, const char *acl_file)
+	const char *master, const u8 *addr, u32 freq, const char *acl_file)
 {
 	int res = 0;
 	if ( fst_is_supplicant()) {
-		res = fst_dup_station(master, iface, addr);
+		res = fst_dup_station(master, iface, addr, freq);
 	}
 	else {
 		if (acl_file && fst_ap_update_acl_file(iface, acl_file) < 0)
@@ -1220,4 +1272,10 @@ void fst_ctrl_free(void)
 		wpa_ctrl_close(ctrl_evt);
 		ctrl_evt = NULL;
 	}
+}
+
+int fst_signal_monitor(const char *iface, int thresh, int hyst)
+{
+	return do_simple_command("IFNAME=%s SIGNAL_MONITOR THRESHOLD=%d HYSTERESIS=%d",
+		iface, thresh, hyst);
 }

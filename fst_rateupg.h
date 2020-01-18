@@ -1,7 +1,7 @@
 /*
  * FST Manager: Rate Upgrade
  *
- * Copyright (c) 2015-2016, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2015-2016, 2019, The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -58,5 +58,13 @@ void fst_rate_upgrade_on_switch_completed(const struct fst_group_info *group,
 void fst_rate_upgrade_on_release(const struct fst_group_info *group,
 	const char *iface);
 void fst_rate_upgrade_rename_interface(const char *gname, const char *ifname, const char *newifname);
+void fst_rate_upgrade_high_traffic(const struct fst_group_info *group);
+void fst_rate_upgrade_low_traffic(const struct fst_group_info *group);
+void fst_rate_upgrade_on_scan_started(const struct fst_group_info *group,
+	const char *iface);
+void fst_rate_upgrade_on_scan_completed(const struct fst_group_info *group,
+	const char *iface);
+void fst_rate_upgrade_on_signal_change(const struct fst_group_info *group,
+	const char *iface);
 
 #endif /* __FST_RATEUPG_H */
