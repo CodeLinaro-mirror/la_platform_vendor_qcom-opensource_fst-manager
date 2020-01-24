@@ -30,9 +30,14 @@ enum fst_event_type {
 	EVENT_FST_ESTABLISHED,          /* FST Session has been established */
 	EVENT_FST_SETUP,                /* FST Session request received */
 	EVENT_FST_SESSION_STATE_CHANGED,/* FST Session state has been changed */
-	EVENT_PEER_STATE_CHANGED        /* FST related generic event occurred,
+	EVENT_PEER_STATE_CHANGED,       /* FST related generic event occurred,
 					 * see struct fst_hostap_event_data for
 					 *  more info */
+
+	/* FST Manager internal events */
+	EVENT_FST_SCAN_STARTED   = 100,
+	EVENT_FST_SCAN_COMPLETED,
+	EVENT_FST_SIGNAL_CHANGE,
 };
 
 enum fst_reason {
