@@ -160,10 +160,11 @@ int fst_del_iface(const struct fst_iface_info *iface);
  * @iface: Interface info for the interface to connect
  * @master: Master interface name the connection parameters to be copied from
  * @addr: Address (BSSID) to connect to
+ * @freq: Frequency to scan for the AP
  * @acl_file: ACL file name for accept_mac_file (see hostapd.conf), can be NULL
  */
 int fst_dup_connection(const struct fst_iface_info *iface,
-	const char *master, const u8 *addr, const char *acl_file);
+	const char *master, const u8 *addr, u32 freq, const char *acl_file);
 
 /**
  * fst_dedup_connection - disallow connection on interface iface
@@ -268,6 +269,9 @@ int fst_session_transfer(u32 session_id);
  * Returns: 0 on success, supported error codes on failure.
  */
 int fst_session_teardown(u32 session_id);
+
+int fst_signal_monitor(const char *iface, int thresh, int hyst);
+void fst_ctrl_bss_flush(const char *iface);
 
 #ifdef __cplusplus
 } // extern "C"
