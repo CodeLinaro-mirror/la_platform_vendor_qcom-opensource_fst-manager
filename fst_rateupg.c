@@ -53,7 +53,6 @@ static const char FST_CONFIG_ENTRY_MCS_KEY_NAME[] = "fst.config.entry.mcs";
 static const char FST_CONFIG_EXIT_MCS_KEY_NAME[] = "fst.config.exit.mcs";
 #define FST_CONFIG_EXIT_MCS "3"
 
-/* taken from wmi.h */
 enum wmi_fst_switch_sensitivity_level {
 	WMI_FST_SWITCH_SENSITIVITY_LOW	= 0x00,
 	WMI_FST_SWITCH_SENSITIVITY_MED	= 0x01,
@@ -578,8 +577,19 @@ int fst_rate_upgrade_on_disconnect(const struct fst_group_info *group,
 	struct rate_upgrade_mac *p;
 
 	g = find_rate_upgrade_group(group->id);
-	if (!g || os_strcmp(iface, g->master))
+	if (!g)
 		return 0;
+
+	if (os_strcmp(iface, g->master)) {
+		/* slave iface disconnect - flush BSS cache to prevent supplicant
+		 * from trying to reconnect due to cached scan result which leads
+		 * to temp-disable situation.
+		 */
+		fst_ctrl_bss_flush(iface);
+		return 0;
+	}
+
+	/* else - master iface disconnect */
 
 	p = find_rate_upgrade_mac(g, addr);
 	if (!p) {
