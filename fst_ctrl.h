@@ -271,6 +271,7 @@ int fst_session_transfer(u32 session_id);
 int fst_session_teardown(u32 session_id);
 
 int fst_signal_monitor(const char *iface, int thresh, int hyst);
+void fst_ctrl_bss_flush(const char *iface);
 
 #ifdef __cplusplus
 } // extern "C"
