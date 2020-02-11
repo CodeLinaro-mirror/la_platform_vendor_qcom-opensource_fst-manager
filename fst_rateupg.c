@@ -1,7 +1,7 @@
 /*
  * FST Manager: Rate Upgrade
  *
- * Copyright (c) 2015-2016, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2015-2016, 2019, The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -35,10 +35,29 @@
 #include <stdio.h>
 #include "utils/list.h"
 #include "fst_rateupg.h"
+#include "fst_tpoll.h"
+#include "fst_capconfigstore.h"
 
 #define FST_MGR_COMPONENT "RATEUPG"
 #include "fst_manager.h"
 #include "common/ieee802_11_defs.h"
+
+#define FST_MAX_MCS 15
+#define FST_SIGNAL_MONITOR_DEFAULT_RSSI -55
+#define FST_SIGNAL_MONITOR_DEFAULT_HYST 5
+
+static const char FST_CONFIG_SENSITIVITY_LEVEL_KEY_NAME[] = "fst.config.sensitivity.level";
+#define FST_CONFIG_SENSITIVITY_LEVEL "1" /* Medium */
+static const char FST_CONFIG_ENTRY_MCS_KEY_NAME[] = "fst.config.entry.mcs";
+#define FST_CONFIG_ENTRY_MCS "9"
+static const char FST_CONFIG_EXIT_MCS_KEY_NAME[] = "fst.config.exit.mcs";
+#define FST_CONFIG_EXIT_MCS "3"
+
+enum wmi_fst_switch_sensitivity_level {
+	WMI_FST_SWITCH_SENSITIVITY_LOW	= 0x00,
+	WMI_FST_SWITCH_SENSITIVITY_MED	= 0x01,
+	WMI_FST_SWITCH_SENSITIVITY_HIGH	= 0x02,
+};
 
 struct rate_upgrade_mac {
 	u8             addr[ETH_ALEN];
@@ -52,12 +71,20 @@ struct rate_upgrade_group {
 	struct fst_iface_info *slaves;
 	int                    slave_cnt;
 	struct dl_list         acl_macs;
+	Boolean is_duped;
 	struct dl_list         lentry;
 };
 
 struct rate_upgrade_manager {
 	struct fst_ini_config *iniconf;
 	struct dl_list        groups;
+
+	/* FST config from xml */
+	int sensitivity_level;
+	int entryMCS;
+	int exitMCS;
+	int tpoll_interval;
+	int tpoll_alpha;
 };
 
 static struct rate_upgrade_manager g_rateupg_mgr;
@@ -67,6 +94,10 @@ static struct rate_upgrade_mac *find_rate_upgrade_mac(
 	struct rate_upgrade_group *g, const u8 *addr)
 {
 	struct rate_upgrade_mac *p;
+
+	if (!addr)
+		return dl_list_first(&g->acl_macs, struct rate_upgrade_mac, lentry);
+
 	dl_list_for_each(p, &g->acl_macs, struct rate_upgrade_mac, lentry)
 		if (!os_memcmp(p->addr, addr, ETH_ALEN))
 			return p;
@@ -145,10 +176,56 @@ static void deinit_rate_upgrade_group(struct rate_upgrade_group *g)
 
 int fst_rate_upgrade_init(struct fst_ini_config *h)
 {
+	int res;
+	char buf[64] = { '\0' };
+
 	os_memset(&g_rateupg_mgr, 0, sizeof(g_rateupg_mgr));
 	dl_list_init(&g_rateupg_mgr.groups);
-	g_rateupg_mgr_initialized = 1;
 	g_rateupg_mgr.iniconf = h;
+
+	fst_get_config_string(FST_CONFIG_SENSITIVITY_LEVEL_KEY_NAME,
+		FST_CONFIG_SENSITIVITY_LEVEL, buf, sizeof(buf));
+	g_rateupg_mgr.sensitivity_level = strtoul(buf, NULL, 0);
+
+	switch (g_rateupg_mgr.sensitivity_level) {
+	case WMI_FST_SWITCH_SENSITIVITY_LOW:
+		g_rateupg_mgr.tpoll_interval = 200;
+		g_rateupg_mgr.tpoll_alpha = 20;
+		break;
+	case WMI_FST_SWITCH_SENSITIVITY_MED:
+		g_rateupg_mgr.tpoll_interval = 100;
+		g_rateupg_mgr.tpoll_alpha = 40;
+		break;
+	case WMI_FST_SWITCH_SENSITIVITY_HIGH:
+		g_rateupg_mgr.tpoll_interval = 50;
+		g_rateupg_mgr.tpoll_alpha = 50;
+		break;
+	default:
+		return -1;
+	}
+
+	fst_get_config_string(FST_CONFIG_ENTRY_MCS_KEY_NAME,
+		FST_CONFIG_ENTRY_MCS, buf, sizeof(buf));
+	g_rateupg_mgr.entryMCS = strtoul(buf, NULL, 0);
+	if (g_rateupg_mgr.entryMCS < 0 || g_rateupg_mgr.entryMCS > FST_MAX_MCS)
+		return -1;
+
+	fst_get_config_string(FST_CONFIG_EXIT_MCS_KEY_NAME,
+		FST_CONFIG_EXIT_MCS, buf, sizeof(buf));
+	g_rateupg_mgr.exitMCS = strtoul(buf, NULL, 0);
+	if (g_rateupg_mgr.exitMCS < 0 || g_rateupg_mgr.exitMCS > FST_MAX_MCS)
+		return -1;
+	if (g_rateupg_mgr.entryMCS <= g_rateupg_mgr.exitMCS)
+		return -1;
+
+	fst_mgr_printf(MSG_INFO, "sensitivity_level %d entry/exit MCS %d/%d",
+		g_rateupg_mgr.sensitivity_level, g_rateupg_mgr.entryMCS, g_rateupg_mgr.exitMCS);
+
+	res = fst_tpoll_init(g_rateupg_mgr.tpoll_interval, g_rateupg_mgr.tpoll_alpha);
+	if (res)
+		return res;
+
+	g_rateupg_mgr_initialized = 1;
 	return 0;
 }
 
@@ -162,6 +239,8 @@ void fst_rate_upgrade_deinit()
 		}
 		g_rateupg_mgr_initialized = 0;
 	}
+
+	fst_tpoll_deinit();
 }
 
 int fst_rate_upgrade_add_group(const struct fst_group_info *group)
@@ -280,7 +359,7 @@ int fst_rate_upgrade_del_group(const struct fst_group_info *group)
 	deinit_rate_upgrade_group(g);
 	return 0;
 }
-static int fst_dup_connection_sta(const struct rate_upgrade_group *g,
+static int fst_dup_connection_sta(struct rate_upgrade_group *g,
 				  const char *iface, const u8* addr)
 {
 	int i;
@@ -294,7 +373,7 @@ static int fst_dup_connection_sta(const struct rate_upgrade_group *g,
 		fst_mgr_printf(MSG_INFO, "invalid mbies size %d",
 			       str_mbies_size);
 		for (i = 0; i < g->slave_cnt; i++) {
-			if (fst_dup_connection(&g->slaves[i], g->master, addr,
+			if (fst_dup_connection(&g->slaves[i], g->master, addr, 0,
 					       g->acl_fname)) {
 				fst_mgr_printf(MSG_ERROR, "Cannot connect iface %s",
 					       g->slaves[i].name);
@@ -322,6 +401,7 @@ static int fst_dup_connection_sta(const struct rate_upgrade_group *g,
 		while (mbies_size >= 2) {
 			struct multi_band_ie *mbie = (struct multi_band_ie *) mbies_iter;
 			const u8 *addr_on_other_band;
+			u32 freq = 0;
 
 			if (mbie->eid != WLAN_EID_MULTI_BAND ||
 			    (size_t) 2 + mbie->len < sizeof(*mbie))
@@ -331,8 +411,10 @@ static int fst_dup_connection_sta(const struct rate_upgrade_group *g,
 			if (!addr_on_other_band)
 				continue;
 
+			if (mbie->band_id == MB_BAND_ID_WIFI_60GHZ)
+				freq = 56160 + mbie->chan * 2160;
 			if (fst_dup_connection(&g->slaves[i], g->master,
-					       addr_on_other_band,
+					       addr_on_other_band, freq,
 					       g->acl_fname))
 				goto error_connect;
 
@@ -340,6 +422,9 @@ static int fst_dup_connection_sta(const struct rate_upgrade_group *g,
 			mbies_size -= mbie->len + 2;
 		}
 	}
+
+	g->is_duped = TRUE;
+
 	os_free(str_mbies);
 	os_free(mbies);
 	return 0;
@@ -353,25 +438,70 @@ error_mbie:
 	return -1;
 }
 
-static int fst_dup_connection_ap(const struct rate_upgrade_group *g,
+static int fst_dup_connection_ap(struct rate_upgrade_group *g,
 				 const u8* addr)
 {
 	int i;
 
 	for (i = 0; i < g->slave_cnt; i++) {
-		if (fst_dup_connection(&g->slaves[i], g->master, addr,
+		if (fst_dup_connection(&g->slaves[i], g->master, addr, 0,
 				       g->acl_fname)) {
 			fst_mgr_printf(MSG_ERROR, "Cannot connect iface %s",
 				       g->slaves[i].name);
 			goto error_connect;
 		}
 	}
+
+	g->is_duped = TRUE;
+
 	return 0;
 
 error_connect:
 	while (i-- > 0)
 		fst_dedup_connection(&g->slaves[i], g->acl_fname);
 	return -1;
+}
+
+static int
+fst_rate_upgrade_config_device(struct rate_upgrade_group *g, const u8 *peer, int enabled)
+{
+	int res = 0, i;
+
+	for (i = 0; i < g->slave_cnt; i++) {
+		char fname[128];
+		FILE *f;
+
+		if (snprintf(fname, sizeof(fname), "/sys/class/net/%s/device/wil6210/fst_config",
+			     g->slaves[i].name) < 0) {
+			res = -1;
+			goto out;
+		}
+
+		f = fopen(fname, "w");
+		if (!f) {
+			fst_mgr_printf(MSG_ERROR, "failed to open: %s", fname);
+			res = -1;
+			goto out;
+		}
+
+		/* <ap_bssid> <enabled> <entry_mcs> <exit_mcs> <sensitivity_level> */
+		if (fprintf(f, MACSTR " %d %d %d %d\n", MAC2STR(peer), enabled, g_rateupg_mgr.entryMCS,
+			g_rateupg_mgr.exitMCS, g_rateupg_mgr.sensitivity_level) < 0) {
+			res = -1;
+		}
+		fclose(f);
+	}
+
+out:
+	if (res < 0)
+		fst_mgr_printf(MSG_WARNING, "failed to set fst config %s",
+				enabled ? "On" : "Off");
+	else
+		fst_mgr_printf(MSG_INFO, "fst config %s for peer " MACSTR,
+			       enabled ? "enabled" : "disabled",
+			       MAC2STR(peer));
+
+	return res;
 }
 
 int fst_rate_upgrade_on_connect(const struct fst_group_info *group,
@@ -382,8 +512,21 @@ int fst_rate_upgrade_on_connect(const struct fst_group_info *group,
 	struct rate_upgrade_mac *p;
 
 	g = find_rate_upgrade_group(group->id);
-	if (!g || os_strcmp(iface, g->master))
+	if (!g)
 		return 0;
+
+	if (os_strcmp(iface, g->master)) {
+		/* slave iface connect - trigger link monitoring */
+		res = fst_signal_monitor(iface, FST_SIGNAL_MONITOR_DEFAULT_RSSI, FST_SIGNAL_MONITOR_DEFAULT_HYST);
+		if (res) {
+			fst_mgr_printf(MSG_ERROR, "setting signal monitor failed on iface %s", iface);
+			/* continue without signal monitor */
+		}
+
+		return 0;
+	}
+
+	/* else - master iface connect */
 
 	if (find_rate_upgrade_mac(g, addr)) {
 		fst_mgr_printf(MSG_WARNING, "MAC " MACSTR
@@ -403,15 +546,25 @@ int fst_rate_upgrade_on_connect(const struct fst_group_info *group,
 		goto error_acl_file;
 	}
 
-	if (fst_is_supplicant())
-		res = fst_dup_connection_sta(g, iface, addr);
-	else
+	if (fst_is_supplicant()) {
+		res = fst_rate_upgrade_config_device(g, addr, TRUE);
+		if (res)
+			goto error_acl_file;
+
+		/* for STA start traffic poller. dup connection takes place
+		 * upon high tput on master.
+		 */
+		res = fst_tpoll_start(group);
+	} else {
 		res = fst_dup_connection_ap(g, addr);
+	}
 
 	if (!res)
 		return res;
 
 error_acl_file:
+	fst_rate_upgrade_config_device(g, addr, FALSE);
+	fst_tpoll_stop();
 	del_rate_upgrade_mac(p);
 	return -1;
 }
@@ -424,14 +577,28 @@ int fst_rate_upgrade_on_disconnect(const struct fst_group_info *group,
 	struct rate_upgrade_mac *p;
 
 	g = find_rate_upgrade_group(group->id);
-	if (!g || os_strcmp(iface, g->master))
+	if (!g)
 		return 0;
+
+	if (os_strcmp(iface, g->master)) {
+		/* slave iface disconnect - flush BSS cache to prevent supplicant
+		 * from trying to reconnect due to cached scan result which leads
+		 * to temp-disable situation.
+		 */
+		fst_ctrl_bss_flush(iface);
+		return 0;
+	}
+
+	/* else - master iface disconnect */
 
 	p = find_rate_upgrade_mac(g, addr);
 	if (!p) {
 		fst_mgr_printf(MSG_ERROR, "Cannot find master peer");
 		return -1;
 	}
+
+	fst_rate_upgrade_config_device(g, addr, FALSE);
+	fst_tpoll_stop();
 
 	del_rate_upgrade_mac(p);
 
@@ -447,6 +614,8 @@ int fst_rate_upgrade_on_disconnect(const struct fst_group_info *group,
 			res = -1;
 		}
 	}
+
+	g->is_duped = FALSE;
 
 	return res;
 }
@@ -469,6 +638,8 @@ void fst_rate_upgrade_on_release(const struct fst_group_info *group,
 
 		break;
 	}
+
+	g->is_duped = FALSE;
 }
 
 void fst_rate_upgrade_on_switch_completed(const struct fst_group_info *group,
@@ -520,4 +691,118 @@ void fst_rate_upgrade_rename_interface(const char *gname, const char *ifname, co
 			break;
 		}
 	}
+}
+
+void fst_rate_upgrade_high_traffic(const struct fst_group_info *group)
+{
+	int res;
+	struct rate_upgrade_group *g;
+	struct rate_upgrade_mac *peer;
+
+	g = find_rate_upgrade_group(group->id);
+	if (!g)
+		return;
+
+	if (g->is_duped) {
+		fst_mgr_printf(MSG_INFO, "connection already duplicated, ignore");
+		return;
+	}
+
+	peer = find_rate_upgrade_mac(g, NULL);
+	if (peer == NULL) {
+		fst_mgr_printf(MSG_ERROR, "peer address not found");
+		return;
+	}
+
+	res = fst_dup_connection_sta(g, g->master, peer->addr);
+	if (res) {
+		fst_mgr_printf(MSG_ERROR, "dup connection failed, addr " MACSTR, MAC2STR(peer->addr));
+	}
+}
+
+void fst_rate_upgrade_low_traffic(const struct fst_group_info *group)
+{
+	int i, res;
+	struct rate_upgrade_group *g;
+	struct rate_upgrade_mac *peer;
+
+	g = find_rate_upgrade_group(group->id);
+	if (!g)
+		return;
+
+	if (!g->is_duped) {
+		fst_mgr_printf(MSG_INFO, "connection not duplicated, ignore");
+		return;
+	}
+
+	peer = find_rate_upgrade_mac(g, NULL);
+	if (peer == NULL) {
+		fst_mgr_printf(MSG_ERROR, "peer address not found");
+		return;
+	}
+
+	for (i = 0; i < g->slave_cnt; i++) {
+		res = fst_manager_session_transfer(g->slaves[i].name, peer->addr);
+		if (res) {
+			fst_mgr_printf(MSG_ERROR, "session transfer failed");
+		}
+
+		if (fst_dedup_connection(&g->slaves[i], g->acl_fname)) {
+			fst_mgr_printf(MSG_ERROR, "Cannot dedup iface %s", g->slaves[i].name);
+		}
+	}
+
+	g->is_duped = FALSE;
+}
+
+void fst_rate_upgrade_on_scan_started(const struct fst_group_info *group,
+	const char *iface)
+{
+	struct rate_upgrade_group *g;
+
+	g = find_rate_upgrade_group(group->id);
+	if (!g)
+		return;
+
+	if (!os_strcmp(iface, g->master))
+		return;
+
+	/* pause traffic poller upon scan on slave interface */
+	fst_tpoll_pause();
+}
+
+void fst_rate_upgrade_on_scan_completed(const struct fst_group_info *group,
+	const char *iface)
+{
+	struct rate_upgrade_group *g;
+
+	g = find_rate_upgrade_group(group->id);
+	if (!g)
+		return;
+
+	if (!os_strcmp(iface, g->master))
+		return;
+
+	/* resume traffic poller upon scan complete on slave interface */
+	fst_tpoll_resume();
+}
+
+void fst_rate_upgrade_on_signal_change(const struct fst_group_info *group,
+	const char *iface)
+{
+	struct rate_upgrade_group *g;
+
+	g = find_rate_upgrade_group(group->id);
+	if (!g)
+		return;
+
+	if (!os_strcmp(iface, g->master))
+		return;
+
+	/* it is assumed that slave sends this event upon signal low. Trigger session switch to master */
+	fst_rate_upgrade_low_traffic(group);
+
+	/* restart traffic poller so it can re-trigger high traffic callback when needed */
+	fst_tpoll_pause();
+	fst_tpoll_resume();
 }

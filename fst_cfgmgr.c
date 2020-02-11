@@ -899,3 +899,26 @@ int fst_cfgmgr_rename_interface(const char *gname, const char *ifname, const cha
 	return res;
 }
 
+void fst_cfgmgr_on_scan_started(const struct fst_group_info *group, const char *iface)
+{
+       if (fstcfg.method != FST_CONFIG_INI)
+               return;
+
+       fst_rate_upgrade_on_scan_started(group, iface);
+}
+
+void fst_cfgmgr_on_scan_completed(const struct fst_group_info *group, const char *iface)
+{
+       if (fstcfg.method != FST_CONFIG_INI)
+               return;
+
+       fst_rate_upgrade_on_scan_completed(group, iface);
+}
+
+void fst_cfgmgr_on_signal_change(const struct fst_group_info *group, const char *iface)
+{
+       if (fstcfg.method != FST_CONFIG_INI)
+               return;
+
+       fst_rate_upgrade_on_signal_change(group, iface);
+}

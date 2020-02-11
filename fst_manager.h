@@ -1,7 +1,7 @@
 /*
  * FST Manager interface definitions
  *
- * Copyright (c) 2015, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2015, 2019 The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -85,6 +85,7 @@ int fst_manager_set_mac_address(const char *ifname, const u8 *mac);
 int fst_manager_set_mux_iface_name(const char *gname, const char *ifname);
 int fst_manager_rename_group_interface(const char *gname, const char *ifname,
 	const char *newifname);
+int fst_manager_session_transfer(const char *old_ifname, const u8 *peer_addr);
 #ifdef __cplusplus
 } // extern "C"
 #endif
