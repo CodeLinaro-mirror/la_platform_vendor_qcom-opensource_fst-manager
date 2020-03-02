@@ -75,6 +75,8 @@ void fst_get_config_string(const char *key, const char *defvalue,
 	});
 
 out:
-	if (res.result_type != Result::SUCCESS)
+	if (res.result_type != Result::SUCCESS) {
+		fst_mgr_printf(MSG_DEBUG, "getConfig: use default value %s", defvalue);
 		os_strlcpy(buf, defvalue, len);
+	}
 }
