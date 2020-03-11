@@ -52,6 +52,7 @@
 #include "fst/fst_ctrl_defs.h"
 #include "fst_ctrl.h"
 #include "fst_cfgmgr.h"
+#include "fst_capconfigstore.h"
 
 #ifndef DEFAULT_WPAS_CLI_DIR
 #define DEFAULT_WPAS_CLI_DIR "/var/run/wpa_supplicant"
@@ -64,6 +65,10 @@ static struct wpa_ctrl *ctrl_evt;
 static struct wpa_ctrl *ctrl_cmd;
 static unsigned int     ctrl_ping_interval;
 static Boolean          ctrl_is_supplicant;
+
+static const char FST_CONFIG_SCAN_INTERVAL_KEY_NAME[] = "fst.config.scan_interval";
+#define FST_CONFIG_SCAN_INTERVAL "1" /* Sec */
+static int scan_interval;
 
 static fst_notification_cb_func global_ntfy_cb = NULL;
 static void *global_ntfy_cb_ctx = NULL;
@@ -1033,6 +1038,10 @@ static int fst_dup_station(const char *master,
 		}
 	}
 
+	do_command_ex(NULL, NULL, "IFNAME=", "%s SET_NETWORK %d enable_edmg 1", iface->name, netid);
+
+	do_command_ex(NULL, NULL, "IFNAME=", "%s SCAN_INTERVAL %d", iface->name, scan_interval);
+
 	ret = do_simple_command("IFNAME=%s SELECT_NETWORK %d", iface->name, netid);
 	if (ret < 0) {
 		fst_mgr_printf(MSG_ERROR, "Select network for %d failed",
@@ -1189,6 +1198,8 @@ error_pong:
 
 Boolean fst_ctrl_create(const char *ctrl_iface, unsigned int ping_interval)
 {
+	char buf[64] = { '\0' };
+
 	WPA_ASSERT(ctrl_iface != NULL);
 	WPA_ASSERT(ctrl_evt == NULL);
 	WPA_ASSERT(ctrl_cmd == NULL);
@@ -1232,6 +1243,10 @@ Boolean fst_ctrl_create(const char *ctrl_iface, unsigned int ping_interval)
 	ctrl_ping_interval = ping_interval;
 	if (ctrl_ping_interval)
 		eloop_register_timeout(ctrl_ping_interval, 0, fst_ping, NULL, NULL);
+
+	fst_get_config_string(FST_CONFIG_SCAN_INTERVAL_KEY_NAME,
+		FST_CONFIG_SCAN_INTERVAL, buf, sizeof(buf));
+	scan_interval = strtoul(buf, NULL, 0);
 
 	fst_mgr_printf(MSG_INFO, "connected to control iface: %s",
 			ctrl_iface);
@@ -1278,4 +1293,9 @@ int fst_signal_monitor(const char *iface, int thresh, int hyst)
 {
 	return do_simple_command("IFNAME=%s SIGNAL_MONITOR THRESHOLD=%d HYSTERESIS=%d",
 		iface, thresh, hyst);
+}
+
+void fst_ctrl_bss_flush(const char *iface)
+{
+	do_command_ex(NULL, NULL, "IFNAME=", "%s BSS_FLUSH 0", iface);
 }
