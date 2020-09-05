@@ -1,7 +1,7 @@
 /*
  * FST Manager implementation
  *
- * Copyright (c) 2015-2016, 2019 The Linux Foundation. All rights reserved.
+ * Copyright (c) 2015-2016, 2019-2020 The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -1702,10 +1702,15 @@ static int _fst_mgr_get_iface_info(const char* ifname, struct fst_iface_info *if
 	return -1;
 }
 
+static int _fst_mgr_group_enslaved_count(struct fst_mgr_group *g)
+{
+	return dl_list_len(&g->ifaces);
+}
+
 int fst_manager_enslave(const char *gname, const char* ifname, Boolean enslave)
 {
 	struct fst_mgr_group *g, *g2;
-	int res;
+	int res, enslaved_count;
 
 	if (!g_fst_mgr_initalized)
 		return -1;
@@ -1728,9 +1733,28 @@ int fst_manager_enslave(const char *gname, const char* ifname, Boolean enslave)
 	if (!enslave)
 		fst_rate_upgrade_on_release(&g->info, ifname);
 
+	enslaved_count = _fst_mgr_group_enslaved_count(g);
 	res = fst_iface_enslave(&g->info, ifname, enslave);
 	if (res)
 		return res;
+
+	res = fst_cfgmgr_update_txqueuelen(&g->info);
+	if (res) {
+		fst_mgr_printf(MSG_ERROR, "group %s: could not set txqueuelen, continue anyway\n",
+			       gname);
+		// continue anyway
+	}
+
+	if (enslave && enslaved_count == 0) {
+		res = fst_cfgmgr_set_mux_iface_up(&g->info, TRUE);
+		if (res)
+			return res;
+	} else if (!enslave && enslaved_count == 1) {
+		res = fst_cfgmgr_set_mux_iface_up(&g->info, FALSE);
+		if (res)
+			return res;
+	}
+
 	if (!enslave) {
 		// in manual enslave, set interface up after release
 		set_iface_up(ifname, TRUE);
