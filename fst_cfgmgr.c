@@ -1,7 +1,7 @@
 /*
  * FST Manager: FST Configuration Manager
  *
- * Copyright (c) 2015-2016,2019, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2015-2016,2019-2020, The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -262,12 +262,50 @@ int fst_iface_enslave(struct fst_group_info *ginfo, const char *ifname, Boolean 
 	return res;
 }
 
+int fst_cfgmgr_update_txqueuelen(const struct fst_group_info *group)
+{
+	int sock = fstcfg.skfd, txqueuelen, res = 0;
+	char buf[80];
+
+	if (fst_cfgmgr_get_mux_ifname(group->id, buf, sizeof(buf)-1) <= 0) {
+		fst_mgr_printf(MSG_ERROR, "Cannot get mux name for %s",
+			       group->id);
+		return -1;
+	}
+
+	txqueuelen = fst_cfgmgr_get_txqueuelen(group->id);
+	if (txqueuelen >= 0)
+		res = set_iface_txqueuelen(sock, buf, txqueuelen);
+
+	return res;
+}
+
+int fst_cfgmgr_set_mux_iface_up(const struct fst_group_info *group, Boolean up)
+{
+	int sock = fstcfg.skfd, res;
+	char buf[80];
+
+	if (fst_cfgmgr_get_mux_ifname(group->id, buf, sizeof(buf)-1) <= 0) {
+		fst_mgr_printf(MSG_ERROR, "Cannot get mux name for %s",
+			       group->id);
+		return -1;
+	}
+
+	res = (_set_iface_up(sock, buf, up) < 0);
+	if (res) {
+		fst_mgr_printf(MSG_ERROR, "Cannot set iface %s to state %s",
+			       buf, up ? "UP" : "DOWN");
+	}
+	return res;
+}
+
 static int do_bonding_operations(Boolean enslave)
 {
 	struct fst_group_info *groups;
 	struct fst_iface_info *ifaces;
-	int gcnt, icnt, muxtype, sock = fstcfg.skfd, i, j, txqueuelen, res;
+	int gcnt, icnt, muxtype, sock = fstcfg.skfd, i, j, res;
 	char buf[80];
+	Boolean enslaved_any;
 
 	if (fstcfg.handle == NULL) {
 		fst_mgr_printf(MSG_ERROR, "Interfaces configuration not found");
@@ -308,6 +346,7 @@ static int do_bonding_operations(Boolean enslave)
 				groups[i].id);
 			goto error_ifaces;
 		}
+		enslaved_any = FALSE;
 		for (j = 0; j < icnt; j++) {
 			if (enslave && ifaces[j].manual_enslave)
 				continue;
@@ -315,20 +354,21 @@ static int do_bonding_operations(Boolean enslave)
 			res = fst_iface_enslave(&groups[i], ifaces[j].name, enslave);
 			if (res < 0)
 				goto error_enslave;
+			enslaved_any = TRUE;
 		}
 
-		txqueuelen = fst_cfgmgr_get_txqueuelen(groups[i].id);
-		if (txqueuelen >= 0) {
-			res = set_iface_txqueuelen(sock, buf, txqueuelen);
-			if (res != 0)
+		if (enslaved_any) {
+			res = fst_cfgmgr_update_txqueuelen(&groups[i]);
+			if (res)
 				goto error_set_iface;
-		}
 
-		fst_mgr_printf(MSG_DEBUG, "Setting bonding iface %s %s",
-			buf, enslave ? "up":"down");
-		if (_set_iface_up(sock, buf, enslave) < 0) {
-			fst_mgr_printf(MSG_ERROR, "Cannot set iface %s", buf);
-			goto error_set_iface;
+			fst_mgr_printf(MSG_DEBUG, "Setting bonding iface %s %s",
+				buf, enslave ? "up":"down");
+			if (_set_iface_up(sock, buf, enslave) < 0) {
+				fst_mgr_printf(MSG_ERROR, "Cannot set iface %s",
+					buf);
+				goto error_set_iface;
+			}
 		}
 		free(ifaces);
 	}
