@@ -1,7 +1,7 @@
 /*
  * FST Manager: FST Configuration Manager
  *
- * Copyright (c) 2015-2016, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2015-2016,2020 The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -94,6 +94,8 @@ int fst_set_mac_address(struct fst_group_info *ginfo, const u8 *mac);
 void fst_cfgmgr_on_scan_started(const struct fst_group_info *group, const char *iface);
 void fst_cfgmgr_on_scan_completed(const struct fst_group_info *group, const char *iface);
 void fst_cfgmgr_on_signal_change(const struct fst_group_info *group, const char *iface);
+int fst_cfgmgr_update_txqueuelen(const struct fst_group_info *group);
+int fst_cfgmgr_set_mux_iface_up(const struct fst_group_info *group, Boolean up);
 
 #ifdef __cplusplus
 } // extern "C"
