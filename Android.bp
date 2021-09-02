@@ -1,3 +1,5 @@
+// Temporarily disable fst-manager service as part of disabling WIGIG modules
+/*
 PKG_CONFIG = ["pkg-config"]
 
 LOCAL_INCLUDES = ["."]
@@ -79,3 +81,4 @@ cc_binary {
     include_dirs: INCLUDES,
     local_include_dirs: LOCAL_INCLUDES,
 }
+*/
